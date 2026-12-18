@@ -110,6 +110,9 @@ pre{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:10px;fo
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
 <script>
 {
 // ---------- 配置 ----------
@@ -168,9 +171,11 @@ async function load(quiet) {
 
 // ---------- 地图 ----------
 const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([33.45, -112.05], 10);
-const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-const street = L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/${dark ? 'dark_all' : 'voyager'}/{z}/{x}/{y}{r}.png`, { maxZoom: 20, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }).addTo(map);
-const sat = L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '© Esri' }), L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd' })]);
+const esri = n => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${n}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, attribution: '© Esri' });
+let street;
+try { street = L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/liberty', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap' }); } catch (e) { street = esri('World_Street_Map'); }
+street.addTo(map);
+const sat = L.layerGroup([esri('World_Imagery'), esri('Reference/World_Boundaries_and_Places')]);
 let isSat = false;
 $('layerBtn').onclick = () => { isSat = !isSat; if (isSat) { map.removeLayer(street); sat.addTo(map); } else { map.removeLayer(sat); street.addTo(map); } $('layerBtn').setAttribute('aria-pressed', isSat); };
 const layer = L.layerGroup().addTo(map);

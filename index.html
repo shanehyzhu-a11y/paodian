@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--bg:#f4f6f9;--card:#fff;--ink:#0f1b2d;--mute:#5d6b7e;--line:#e2e7ee;--accent:#ff6a13;--blue:#1a73e8;
---s-consign:#1f9d55;--s-paid:#0b6bcb;--s-follow:#f08c00;--s-unk:#8a94a3;--s-new:#c3cad5;--s-hold:#c92a2a;--s-no:#343a40}
+--s-consign:#1f9d55;--s-paid:#0b6bcb;--s-follow:#f08c00;--s-unk:#8a94a3;--s-new:#c3cad5;--s-pool:#7048e8;--s-mate:#c2255c;--s-hold:#c92a2a;--s-no:#343a40}
 @media (prefers-color-scheme:dark){:root{--bg:#0c1420;--card:#15202f;--ink:#e8eef6;--mute:#9aa8ba;--line:#26344a}}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;-webkit-tap-highlight-color:transparent}
@@ -124,12 +124,16 @@ const STATUSES = [
   ['跟进中', 'var(--s-follow)', '#f08c00'],
   ['跑过没结果', 'var(--s-unk)', '#8a94a3'],
   ['未拜访', 'var(--s-new)', '#c3cad5'],
+  ['公司老客户', 'var(--s-pool)', '#7048e8'],
+  ['同事的店', 'var(--s-mate)', '#c2255c'],
   ['暂缓', 'var(--s-hold)', '#c92a2a'],
   ['不做', 'var(--s-no)', '#343a40']
 ];
 const COLOR = Object.fromEntries(STATUSES.map(s => [s[0], s[2]]));
 const RESULTS = ['寄售成功', '收到补货单', '做了动销', '见到老板，再跟进', '老板不在', '拒绝'];
-const ST_NOTE = {'已付费':'店家已经付钱进货','已寄卖':'签了寄售单，货在店里','跟进中':'谈过，有戏，约了下次','跑过没结果':'去过，没谈成也没约','未拜访':'还没去过','暂缓':'有原因先放着（比如只从别的批发商进货）','不做':'明确拒绝或不值得做'};
+const ST_NOTE = {'已付费':'店家已经付钱进货','已寄卖':'签了寄售单，货在店里','跟进中':'谈过，有戏，约了下次','跑过没结果':'去过，没谈成也没约','未拜访':'还没去过','暂缓':'有原因先放着（比如只从别的批发商进货）','不做':'明确拒绝或不值得做','公司老客户':'简道云里有记录，原业务员 Evans 已离职，现在没人跟','同事的店':'简道云里同事在做的店，别去撞单'};
+const normName = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(smoke|vape|shop|and|the|llc|store|vapor|cigars?|more)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+const mateHit = (name, selfId) => { const n = normName(name); if (!n) return null; return S.stores.find(x => x['ID'] !== selfId && ['同事的店', '公司老客户'].includes(stOf(x)) && (normName(x['店名']) === n || (n.length > 3 && normName(x['店名']).includes(n)) || (normName(x['店名']).length > 3 && n.includes(normName(x['店名']))))) || null; };
 const stOf = s => s['状态'] === '待确认' ? '跑过没结果' : (s['状态'] || '未拜访');
 const FLAVORS = 'SM/WI/BRI/VB/CM/SAI/DFL/JPI 各1盒，$48.50/盒';
 
@@ -238,6 +242,8 @@ function openStore(id) {
       ${tel ? `<a href="tel:${esc(tel.replace(/[^\d+]/g, ''))}"><button>打电话</button></a>` : ''}
     </div>
     ${tel ? `<p class="mute" style="margin:6px 0 0">${esc(s['老板联系人'] || '')} ${esc(s['电话'])}</p>` : ''}
+    ${(() => { const m = mateHit(s['店名'], s['ID']); return m ? `<p style="margin:8px 0 0;padding:8px 10px;border-radius:10px;background:#fde8ef;color:#a61e4d">注意：简道云里有一家名字很像的「${esc(m['店名'])}」，${esc(stOf(m) === '同事的店' ? m['备注'] : '公司老客户')}。进门前先确认是不是同一家。</p>` : ''; })()}
+    ${st === '同事的店' || st === '公司老客户' ? `<p class="mute" style="margin:8px 0 0">${esc(s['备注'] || '')}</p>` : ''}
     <h3>签到</h3>
     <div class="seg" id="res">${RESULTS.map(r => `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
     <div class="grid2"><div><label for="vDate">哪天去的</label><input id="vDate" type="date" value="${esc(today())}" max="${esc(today())}"></div><div></div></div>
@@ -315,6 +321,7 @@ $('addBtn').onclick = () => {
   fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${c.lat}&lon=${c.lng}`).then(r => r.json()).then(j => { const a = j.address || {}; if (!$('nAddr').value) $('nAddr').value = [[a.house_number, a.road].filter(Boolean).join(' '), a.city || a.town, a.state, a.postcode].filter(Boolean).join(', '); }).catch(() => { $('nAddr').placeholder = '手动填一下地址'; });
   $('nGo').onclick = async () => {
     if (!$('nName').value.trim()) return toast('店名要填');
+    const hit = mateHit($('nName').value); if (hit && !$('nGo').dataset.ok) { $('nGo').dataset.ok = 1; return toast('简道云里有「' + hit['店名'] + '」（' + stOf(hit) + '），确认不是同一家再点一次保存', 5000); }
     const addr = $('nAddr').value; const city = (addr.split(',')[1] || '').trim();
     const st = { '店名': $('nName').value.trim(), '地址': addr, '城市': city, '老板联系人': $('nBoss').value, '电话': $('nTel').value, '状态': $('nSt').value, '备注': $('nNote').value, '纬度': c.lat.toFixed(7), '经度': c.lng.toFixed(7), '标注日期': today() };
     $('nGo').disabled = true;
@@ -380,7 +387,8 @@ function renderDash() {
   const t = today(), d = new Date(), wk = new Date(d); wk.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   const wkStr = wk.getFullYear() + '-' + String(wk.getMonth() + 1).padStart(2, '0') + '-' + String(wk.getDate()).padStart(2, '0');
   const mStr = t.slice(0, 7);
-  const opened = S.stores.filter(s => s['开店日期']);
+  const mine = S.stores.filter(s => !['同事的店', '公司老客户'].includes(stOf(s)));
+  const opened = mine.filter(s => s['开店日期']);
   const wkOpen = opened.filter(s => s['开店日期'].slice(0, 10) >= wkStr).length;
   const mOpen = opened.filter(s => s['开店日期'].slice(0, 7) === mStr).length;
   const live = S.stores.filter(s => ['已寄卖', '已付费'].includes(s['状态']));
@@ -399,7 +407,7 @@ function renderDash() {
       <div class="card"><div class="mute">今日 / 本周签到</div><div class="big">${tv.length}<span class="mute" style="font-size:16px"> / ${wv.length}</span></div></div>
     </div>
     <div class="card"><h3 style="margin-top:0">转化</h3>
-      ${[['库里的店', S.stores.length], ['拜访过', touched], ['铺了货', opened.length], ['付费补货', S.stores.filter(s => s['状态'] === '已付费').length]].map(([k, v]) => `<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><span>${k}</span><b>${v}</b></div><div class="bar"><i style="width:${S.stores.length ? v / S.stores.length * 100 : 0}%"></i></div></div>`).join('')}
+      ${[['我库里的店', mine.length], ['拜访过', touched], ['铺了货', opened.length], ['付费补货', mine.filter(s => s['状态'] === '已付费').length]].map(([k, v]) => `<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><span>${k}</span><b>${v}</b></div><div class="bar"><i style="width:${mine.length ? v / mine.length * 100 : 0}%"></i></div></div>`).join('')}
     </div>
     <div class="card"><h3 style="margin-top:0">今日汇报</h3><pre id="rep">${esc(report)}</pre><button class="pri" id="cp" style="width:100%">复制，贴到群里</button></div>`;
   $('cp').onclick = () => navigator.clipboard.writeText(report).then(() => toast('已复制')).catch(() => toast('复制不了，长按上面文字手动复制'));

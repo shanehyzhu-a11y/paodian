@@ -16,7 +16,7 @@ const DEF = { '我的名字': 'Harrison', '入职日期': '2026-12-08', '底薪�
 const normName = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(smoke|vape|shop|and|the|llc|store|vapor|cigars?|more)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 const stOf = s => s['状态'] === '待确认' ? '跑过没结果' : s['状态'] === '公司老客户' ? 'Evans的店' : (s['状态'] || '未拜访');
 
-const S = { api: '', key: '', stores: [], visits: [], sales: [], promos: [], income: [], settings: {}, me: null, hidden: new Set(), q: '', cur: null, adding: false };
+const S = { api: '', key: '', stores: [], visits: [], sales: [], promos: [], income: [], bank: [], settings: {}, me: null, hidden: new Set(), q: '', cur: null, adding: false };
 try { S.api = localStorage.getItem('pd_api') || DEFAULT_API; S.key = localStorage.getItem('pd_key') || ''; S.hidden = new Set(JSON.parse(localStorage.getItem('pd_hidden') || '[]')); } catch (e) {}
 
 // ================= 小工具 =================
@@ -99,12 +99,12 @@ function applyLocal(item) {
     if (r['删除']) { if (i >= 0) S.income.splice(i, 1); } else if (i >= 0) S.income[i] = r; else S.income.push(r);
   } else if (item.a === 'setting') Object.assign(S.settings, item.settings);
 }
-function cache() { try { localStorage.setItem('pd_cache', JSON.stringify({ stores: S.stores, visits: S.visits, sales: S.sales, promos: S.promos, income: S.income, settings: S.settings })); } catch (e) {} }
+function cache() { try { localStorage.setItem('pd_cache', JSON.stringify({ stores: S.stores, visits: S.visits, sales: S.sales, promos: S.promos, income: S.income, bank: S.bank, settings: S.settings })); } catch (e) {} }
 async function load(quiet) {
   try {
     await flush();
     const j = await apiGet();
-    S.stores = j.stores; S.visits = j.visits; S.sales = j.sales || []; S.promos = j.promos || []; S.income = j.income || []; S.settings = j.settings || {};
+    S.stores = j.stores; S.visits = j.visits; S.sales = j.sales || []; S.promos = j.promos || []; S.income = j.income || []; S.bank = j.bank || []; S.settings = j.settings || {};
     Q.get().forEach(applyLocal);
     cache(); renderAll(); if (!quiet) toast('已同步 ' + S.stores.length + ' 家店');
   } catch (e) {
@@ -560,6 +560,8 @@ function storeBonus(month) {
   const next = n < start + 1 ? start + 1 - n : 0;
   return { rule, n, own: own.length, wh: wh.length, promoted, amt: ok ? amt : 0, raw: amt, ok, need, next };
 }
+const COMPANY_TYPES = /工资|差旅|提成|补助|报销|奖励|餐补|车补/;
+const money = v => { const t = String(v ?? '').replace(/[$,\s]/g, ''); const neg = /^\(.*\)$/.test(t) || t.startsWith('-'); const n = parseFloat(t.replace(/[()\-]/g, '')) || 0; return neg ? -n : n; };
 function earnings() {
   const t = today(), start = cfg('入职日期'), base = cfg('底薪每月'), price = cfg('每支单价');
   // 底薪按天折算
@@ -582,7 +584,18 @@ function earnings() {
   const months = baseRows.map(r => r.ms); if (!months.length) months.push(t.slice(0, 7));
   const bonus = months.map(ms => Object.assign({ ms }, storeBonus(ms)));
   const extra = S.income.filter(r => r['去向'] === '应得');
-  const got = S.income.filter(r => r['去向'] !== '应得');
+  // 已到手 = 银行里公司打来的钱 + 手动记的现金；手动那笔要是之后存进了银行（同金额、前后 10 天内），只算一次
+  const bankIn = S.bank.map(r => Object.assign({}, r, { _amt: money(r['金额']), _d: String(r['日期'] || '').slice(0, 10) }))
+    .filter(r => r._amt > 0 && r._d >= start && (COMPANY_TYPES.test(r['类型'] || '') || /oolaa|payroll|rrozz|winma/i.test(r['付款方/摘要'] || '')));
+  const used = new Set();
+  const manual = S.income.filter(r => r['去向'] !== '应得').map(r => {
+    const a = +r['金额'] || 0, d = String(r['日期'] || '').slice(0, 10);
+    const i = bankIn.findIndex((b, k) => !used.has(k) && Math.abs(b._amt - a) < 0.01 && Math.abs(ddiff(d, b._d)) <= 10);
+    if (i >= 0) used.add(i);
+    return Object.assign({}, r, { _dup: i >= 0 });
+  });
+  const got = bankIn.map(b => ({ 'ID': '', '日期': b._d, '类型': b['类型'] || '银行进账', '金额': b._amt, '备注': [b['付款方/摘要'], b['备注']].filter(Boolean).join('，'), _src: b['账户'] || '银行' }))
+    .concat(manual.map(r => Object.assign(r, { _src: r._dup ? '已在银行里，不重复算' : '现金/手动' })));
   const rows = [
     { k: '底薪（按天折算）', v: baseAmt, note: baseRows.map(r => `${+r.ms.slice(5)}月 ${r.days}/${r.dim} 天`).join('，') + ` × ${usd(base)}/月` },
     { k: '销售提成 ' + Math.round(cfg('销售提成率') * 100) + '%（预估）', v: retail * price * cfg('销售提成率'), note: `零售出货 ${retail} 支 × ${usd2(price)}；按回款结算的话要等店家付钱` },
@@ -593,7 +606,7 @@ function earnings() {
     { k: '车补', v: tDays * cfg('车补每天'), note: `${tDays} 天 × ${usd(cfg('车补每天'))}` },
     ...extra.map(r => ({ k: r['类型'] || '其他', v: +r['金额'] || 0, note: [r['日期'], r['备注']].filter(Boolean).join(' '), id: r['ID'] }))
   ];
-  const total = rows.reduce((a, r) => a + r.v, 0), gotSum = got.reduce((a, r) => a + (+r['金额'] || 0), 0);
+  const total = rows.reduce((a, r) => a + r.v, 0), gotSum = got.filter(r => !r._dup).reduce((a, r) => a + (+r['金额'] || 0), 0);
   const tax = taxEst(base * 12), w2Net = baseAmt * (1 - tax.rate), cash = total - baseAmt;
   return { rows, total, got, gotSum, tDays, baseAmt, tax, w2Net, cash, net: w2Net + cash };
 }
@@ -607,6 +620,17 @@ function taxEst(annual) {
   const fed = brk(Math.max(0, annual - 16100), FED), fica = annual * 0.0765, ca = Math.max(0, brk(Math.max(0, annual - 5900), CA) - 158), sdi = annual * 0.013;
   const sumT = fed + fica + ca + sdi;
   return { fed, fica, ca, sdi, sum: sumT, rate: annual ? sumT / annual : 0 };
+}
+function bankCard() {
+  if (!S.bank.length) return '';
+  const ms = today().slice(0, 7);
+  const rows = S.bank.map(r => Object.assign({}, r, { _amt: money(r['金额']), _d: String(r['日期'] || '').slice(0, 10) })).sort((a, b) => b._d.localeCompare(a._d));
+  const mon = rows.filter(r => r._d.slice(0, 7) === ms);
+  const inn = mon.filter(r => r._amt > 0).reduce((a, r) => a + r._amt, 0), out = mon.filter(r => r._amt < 0).reduce((a, r) => a - r._amt, 0);
+  return `<div class="card"><h3 style="margin-top:0">银行流水</h3>
+    <div class="kpis"><div><div class="mute">本月进账</div><div style="font-size:22px;font-weight:700">${usd2(inn)}</div></div><div><div class="mute">本月出账</div><div style="font-size:22px;font-weight:700">${usd2(out)}</div></div></div>
+    <div style="margin-top:8px">${rows.slice(0, 12).map(r => `<div class="money"><div><div>${esc(r['付款方/摘要'] || r['类型'] || '')}</div><div class="mute">${esc(r._d)} · ${esc(r['账户'] || '')}${r['类型'] ? ' · ' + esc(r['类型']) : ''}</div></div><div><b style="color:${r._amt < 0 ? 'var(--warn)' : 'var(--good)'}">${r._amt < 0 ? '−' : '+'}${usd2(Math.abs(r._amt))}</b></div></div>`).join('')}</div>
+    <p class="mute" style="margin:6px 0 0">表里共 ${rows.length} 笔，由银行助手写进表格「银行流水」分页。这里只显示，不改。</p></div>`;
 }
 function renderPay() {
   const E = earnings();
@@ -628,14 +652,15 @@ function renderPay() {
       <div class="row sb" style="margin-top:10px"><span>税后还没到手</span><b style="font-size:20px">${usd2(Math.max(0, E.net - E.gotSum))}</b></div>
       <p class="mute" style="margin:8px 0 0">按 2026 年税率、全年都拿这个底薪粗算，实际以工资单为准。现金提成公司不扣税，但报税时还是算收入；出差补贴如果是按标准报销的，一般不算收入。</p></div>
     <div class="card"><h3 style="margin-top:0">应得明细</h3>${E.rows.map(r => `<div class="money"><div><div>${esc(r.k)}</div><div class="mute">${esc(r.note)}</div></div><div style="text-align:right"><b>${usd2(r.v)}</b>${r.id ? `<div><button class="mute" data-del="${esc(r.id)}" style="min-height:30px;padding:2px 8px;font-size:12px">删</button></div>` : ''}</div></div>`).join('')}</div>
-    <div class="card"><h3 style="margin-top:0">已到手</h3>${E.got.length ? E.got.slice().sort((a, b) => String(b['日期']).localeCompare(String(a['日期']))).map(r => `<div class="money"><div><div>${esc(r['类型'])} <span class="mute">${esc(r['日期'])}</span></div><div class="mute">${esc(r['备注'])}</div></div><div style="text-align:right"><b>${usd2(r['金额'])}</b><div><button class="mute" data-del="${esc(r['ID'])}" style="min-height:30px;padding:2px 8px;font-size:12px">删</button></div></div></div>`).join('') : '<p class="mute">还没记</p>'}</div>
+    <div class="card"><h3 style="margin-top:0">已到手</h3>${E.got.length ? E.got.slice().sort((a, b) => String(b['日期']).localeCompare(String(a['日期']))).map(r => `<div class="money"${r._dup ? ' style="opacity:.5"' : ''}><div><div>${esc(r['类型'])} <span class="mute">${esc(r['日期'])}</span></div><div class="mute">${esc(r._src)}${r['备注'] ? ' · ' + esc(r['备注']) : ''}</div></div><div style="text-align:right"><b${r._dup ? ' style="text-decoration:line-through"' : ''}>${usd2(r['金额'])}</b>${r['ID'] ? `<div><button class="mute" data-del="${esc(r['ID'])}" style="min-height:30px;padding:2px 8px;font-size:12px">删</button></div>` : ''}</div></div>`).join('') : '<p class="mute">还没记</p>'}</div>
+    ${bankCard()}
     <div class="card"><h3 style="margin-top:0">记一笔</h3>
       <div class="grid2"><div><label for="iDate">日期</label><input id="iDate" type="date" value="${esc(today())}"></div><div><label for="iAmt">金额（美元）</label><input id="iAmt" inputmode="decimal"></div>
       <div><label for="iType">类型</label><select id="iType">${types.map(x => `<option>${x}</option>`).join('')}</select></div>
       <div><label for="iDir">算哪边</label><select id="iDir"><option value="到手">已经到手</option><option value="应得">应得但还没发</option></select></div></div>
       <label for="iNote">备注</label><input id="iNote" placeholder="比如 第二次 payroll，税后">
       <p><button class="pri" id="iGo" style="width:100%">保存</button></p>
-      <p class="mute" style="margin:0">工资到账、现金预支记"已经到手"。公司口头答应、还没算进上面的奖励，记"应得"。</p></div>
+      <p class="mute" style="margin:0">工资这类打进银行的钱，会自动从银行流水里算进"已经到手"，不用记。这里只记现金，和没进银行的钱。现金后来存进银行的，系统会认出来，不会重复算。公司答应了、还没发的钱，记"应得"。</p></div>
     <details class="card"><summary>本月拓店奖励规则（每月会变）</summary>
       <div class="grid2">
         <div><label for="rStart">超过几家开始奖励</label><input id="rStart" inputmode="numeric" value="${esc(rule['起'])}"></div>
@@ -694,7 +719,7 @@ $('lgGo').onclick = async () => {
 };
 
 // ================= 启动 =================
-try { const c = JSON.parse(localStorage.getItem('pd_cache') || 'null'); if (c) { S.stores = c.stores || []; S.visits = c.visits || []; S.sales = c.sales || []; S.promos = c.promos || []; S.income = c.income || []; S.settings = c.settings || {}; } } catch (e) {}
+try { const c = JSON.parse(localStorage.getItem('pd_cache') || 'null'); if (c) { S.stores = c.stores || []; S.visits = c.visits || []; S.sales = c.sales || []; S.promos = c.promos || []; S.income = c.income || []; S.bank = c.bank || []; S.settings = c.settings || {}; } } catch (e) {}
 Q.get().forEach(applyLocal);
 renderAll();
 try { const v = new URLSearchParams(location.search).get('v') || ''; if (['today', 'list', 'dash', 'pay'].includes(v)) show(v); } catch (e) {}

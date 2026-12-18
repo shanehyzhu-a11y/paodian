@@ -11,9 +11,8 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-:root{--bg:#f4f6f9;--card:#fff;--ink:#0f1b2d;--mute:#5d6b7e;--line:#e2e7ee;--accent:#ff6a13;--blue:#1a73e8;
---s-consign:#1f9d55;--s-paid:#0b6bcb;--s-follow:#f08c00;--s-unk:#8a94a3;--s-new:#c3cad5;--s-pool:#cfc8e6;--s-mate:#c2255c;--s-dist:#f59f00;--s-hold:#c92a2a;--s-no:#343a40}
-@media (prefers-color-scheme:dark){:root{--bg:#0c1420;--card:#15202f;--ink:#e8eef6;--mute:#9aa8ba;--line:#26344a}}
+:root{--bg:#f4f6f9;--card:#fff;--ink:#0f1b2d;--mute:#5d6b7e;--line:#e2e7ee;--accent:#ff6a13;--blue:#1a73e8;--good:#1f9d55;--warn:#c92a2a;--warnbg:#fff1f0;--okbg:#ebf8f0}
+@media (prefers-color-scheme:dark){:root{--bg:#0c1420;--card:#15202f;--ink:#e8eef6;--mute:#9aa8ba;--line:#26344a;--warnbg:#3a1d1f;--okbg:#14301f}}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;-webkit-tap-highlight-color:transparent}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -22,11 +21,15 @@ textarea{min-height:64px;resize:vertical}
 button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:var(--line);min-height:44px}
 button.pri{background:var(--accent);color:#fff;font-weight:600}
 button.blue{background:var(--blue);color:#fff}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+button:disabled{opacity:.6}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+a{color:var(--blue)}
 #app{position:fixed;inset:0;display:flex;flex-direction:column}
 header{display:flex;gap:8px;align-items:center;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;background:#0f1b2d;color:#fff;z-index:500}
 header input{background:#1c2b42;border-color:#2b3d58;color:#fff;padding:8px 12px}
-header button{background:#1c2b42;color:#fff;min-width:44px;padding:8px}
+header button{background:#1c2b42;color:#fff;min-width:44px;padding:8px;position:relative}
+#qBadge{position:absolute;top:-4px;right:-4px;background:var(--accent);color:#fff;border-radius:99px;font-size:11px;padding:1px 6px;display:none}
+#offline{display:none;background:#5c3d00;color:#ffe8a3;font-size:13px;padding:6px 12px;z-index:500}
 #chips{display:flex;gap:6px;overflow-x:auto;padding:6px 10px;background:var(--card);border-bottom:1px solid var(--line);z-index:500}
 .chip{flex:none;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:99px;border:1px solid var(--line);background:var(--card);min-height:34px;font-size:13px}
 .chip.off{opacity:.4}
@@ -35,43 +38,56 @@ main{position:relative;flex:1}
 .view{position:absolute;inset:0;overflow:auto;display:none;padding:12px 12px 90px;background:var(--bg);z-index:1}
 .view.on{display:block}
 #map{position:absolute;inset:0;display:block;padding:0;isolation:isolate;z-index:0}
-nav{display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:600}
-nav button{background:none;border-radius:0;font-size:13px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0}
+nav{display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:600}
+nav button{background:none;border-radius:0;font-size:12px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0}
 nav button.on{color:var(--accent);font-weight:600}
 nav svg{width:22px;height:22px}
-.fab{position:absolute;right:12px;z-index:550;width:48px;height:48px;border-radius:50%;background:var(--card);box-shadow:0 2px 10px rgba(0,0,0,.25);display:grid;place-items:center;padding:0}
+.fab{position:absolute;right:12px;z-index:550;width:48px;height:48px;border-radius:50%;background:var(--card);color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.25);display:grid;place-items:center;padding:0}
 .fab svg{width:22px;height:22px}
 #cross{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;z-index:540;display:none;pointer-events:none}
 .pin{width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .pin.due{outline:3px solid var(--accent);outline-offset:1px}
+.pin.low{outline:3px solid #e03131;outline-offset:1px}
 .pin.sm{width:16px;height:16px;border-width:1.5px;opacity:.8;box-shadow:none}
+.pin.xs{width:12px;height:12px;border-width:1.5px;opacity:.75;box-shadow:none}
 .pin.dist{width:32px;height:32px;border-radius:6px;transform:rotate(45deg);border:3px solid #0f1b2d;box-shadow:0 2px 8px rgba(0,0,0,.45)}
 .me{width:18px;height:18px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
-#sheet{position:fixed;left:0;right:0;bottom:0;max-height:82%;overflow:auto;background:var(--card);border-radius:18px 18px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.25);z-index:900;transform:translateY(105%);transition:transform .22s;padding:10px 16px calc(env(safe-area-inset-bottom) + 18px)}
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:86%;overflow:auto;background:var(--card);border-radius:18px 18px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.25);z-index:900;transform:translateY(105%);transition:transform .22s;padding:10px 16px calc(env(safe-area-inset-bottom) + 18px)}
 #sheet.on{transform:none}
 .grab{width:42px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 8px}
 h2{font-size:20px;line-height:1.2;margin:4px 0 6px}
 h3{font-size:15px;margin:16px 0 8px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sb{justify-content:space-between}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 label{display:block;font-size:12px;color:var(--mute);margin:8px 0 3px}
 .mute{color:var(--mute);font-size:13px}
 .st{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:3px 8px;border-radius:99px;color:#fff;font-weight:600}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.card.warn{background:var(--warnbg);border-color:#f2b8b5}
 .item{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}
 .item:last-child{border-bottom:0}
 .item .grow{flex:1}
 .item b{display:block;font-weight:600}
-.big{font-size:34px;font-weight:700;line-height:1}
+.big{font-size:34px;font-weight:700;line-height:1.05}
 .kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
 .bar i{display:block;height:100%;background:var(--accent)}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button{min-height:38px;padding:6px 12px;font-size:14px;background:var(--bg);border:1px solid var(--line)}
 .seg button.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.inv{width:100%;border-collapse:collapse;font-size:14px}
+.inv th{font-weight:600;color:var(--mute);font-size:12px;text-align:left;padding:4px}
+.inv td{padding:3px 4px;border-top:1px solid var(--line)}
+.inv input{padding:6px 8px;text-align:center}
+.money{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.money:last-child{border-bottom:0}
+.money b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.thumb{width:84px;height:84px;object-fit:cover;border-radius:8px;display:block;margin-top:6px;background:var(--line)}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#0f1b2d;color:#fff;padding:10px 16px;border-radius:10px;z-index:1000;display:none;max-width:90%}
 #login{position:fixed;inset:0;background:var(--bg);z-index:1100;display:none;padding:calc(env(safe-area-inset-top) + 40px) 24px;max-width:480px;margin:0 auto}
 pre{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:10px;font:13px/1.5 inherit}
+details>summary{cursor:pointer;padding:10px 0;font-weight:600}
 .leaflet-container{background:#dfe5ec}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -79,29 +95,32 @@ pre{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:10px;fo
 <body>
 <div id="app">
   <header>
-    <input id="q" type="search" placeholder="搜店名、老板、地址" aria-label="搜索">
-    <button id="refresh" aria-label="刷新数据"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg></button>
+    <input id="q" type="search" placeholder="搜店名、老板、地址、竞品" aria-label="搜索">
+    <button id="refresh" aria-label="刷新数据"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg><span id="qBadge"></span></button>
   </header>
+  <div id="offline">没网，先存在手机里，有网了自动上传</div>
   <div id="chips"></div>
   <main>
     <div id="map" class="view on"></div>
     <svg id="cross" viewBox="0 0 30 30"><circle cx="15" cy="15" r="6" fill="none" stroke="#ff6a13" stroke-width="3"/><path d="M15 0v9M15 21v9M0 15h9M21 15h9" stroke="#ff6a13" stroke-width="3"/></svg>
     <button class="fab" id="locate" style="bottom:20px" aria-label="回到我的位置"><svg viewBox="0 0 24 24" fill="none" stroke="#1a73e8" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
-    <button class="fab" id="layerBtn" style="bottom:136px" aria-label="切换卫星图"><svg viewBox="0 0 24 24" fill="none" stroke="#0f1b2d" stroke-width="2"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
+    <button class="fab" id="layerBtn" style="bottom:136px" aria-label="切换卫星图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
     <button class="fab" id="addBtn" style="bottom:78px" aria-label="新增门店"><svg viewBox="0 0 24 24" fill="none" stroke="#ff6a13" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg></button>
     <div id="today" class="view"></div>
     <div id="list" class="view"></div>
     <div id="dash" class="view"></div>
+    <div id="pay" class="view"></div>
   </main>
   <nav>
     <button data-v="map" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>地图</button>
     <button data-v="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>今日</button>
     <button data-v="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>客户</button>
     <button data-v="dash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>看板</button>
+    <button data-v="pay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="13" rx="2"/><circle cx="12" cy="12.5" r="3"/><path d="M6 6V4h12v2"/></svg>收入</button>
   </nav>
 </div>
 <div id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 <div id="login">
   <h2>跑店平台</h2>
   <p class="mute">第一次打开，填一下密钥。只需要填一次。</p>
@@ -115,381 +134,6 @@ pre{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:10px;fo
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-<script>
-{
-// ---------- 配置 ----------
-const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbwH4bJr9IMlgYtvdiYIHwr_sN_ZjiJzcuclotTNufzlUJ1G5fvvwDHKqmUxwZ5AY65N/exec';
-const MONTH_GOAL = 5;
-const STATUSES = [
-  ['批发商', 'var(--s-dist)', '#f59f00'],
-  ['已付费', 'var(--s-paid)', '#0b6bcb'],
-  ['已寄卖', 'var(--s-consign)', '#1f9d55'],
-  ['跟进中', 'var(--s-follow)', '#f08c00'],
-  ['跑过没结果', 'var(--s-unk)', '#8a94a3'],
-  ['未拜访', 'var(--s-new)', '#c3cad5'],
-  ['Evans的店', 'var(--s-pool)', '#cfc8e6'],
-  ['同事的店', 'var(--s-mate)', '#c2255c'],
-  ['暂缓', 'var(--s-hold)', '#c92a2a'],
-  ['不做', 'var(--s-no)', '#343a40']
-];
-const COLOR = Object.fromEntries(STATUSES.map(s => [s[0], s[2]]));
-const RESULTS = ['寄售成功', '收到补货单', '做了动销', '见到老板，再跟进', '老板不在', '拒绝'];
-const ST_NOTE = {'已付费':'店家已经付钱进货','已寄卖':'签了寄售单，货在店里','跟进中':'谈过，有戏，约了下次','跑过没结果':'去过，没谈成也没约','未拜访':'还没去过','暂缓':'有原因先放着（比如只从别的批发商进货）','不做':'明确拒绝或不值得做','Evans的店':'离职销售 Evans 跑过的店','同事的店':'简道云里同事在做的店，别去撞单','批发商':'批发商 / 分销商'};
-const normName = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(smoke|vape|shop|and|the|llc|store|vapor|cigars?|more)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
-const mateHit = (name, selfId) => { const n = normName(name); if (!n) return null; return S.stores.find(x => x['ID'] !== selfId && ['同事的店', 'Evans的店'].includes(stOf(x)) && (normName(x['店名']) === n || (n.length > 3 && normName(x['店名']).includes(n)) || (normName(x['店名']).length > 3 && n.includes(normName(x['店名']))))) || null; };
-const stOf = s => s['状态'] === '待确认' ? '跑过没结果' : s['状态'] === '公司老客户' ? 'Evans的店' : (s['状态'] || '未拜访');
-const FLAVORS = 'SM/WI/BRI/VB/CM/SAI/DFL/JPI 各1盒，$48.50/盒';
-const ME = 'Harrison';
-
-const S = { api: '', key: '', stores: [], visits: [], me: null, hidden: new Set(), q: '', cur: null, adding: false };
-try { S.api = localStorage.getItem('pd_api') || DEFAULT_API; S.key = localStorage.getItem('pd_key') || ''; S.hidden = new Set(JSON.parse(localStorage.getItem('pd_hidden') || '[]')); } catch (e) {}
-
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const toast = (m, ms = 2200) => { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', ms); };
-const ll = s => { const a = parseFloat(s['纬度']), b = parseFloat(s['经度']); return isFinite(a) && isFinite(b) && a ? [a, b] : null; };
-const miles = (a, b) => { if (!a || !b) return null; const R = 3958.8, r = x => x * Math.PI / 180; const dl = r(b[0] - a[0]), dg = r(b[1] - a[1]); const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dg / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
-const distTxt = s => { const d = miles(S.me, ll(s)); return d == null ? '' : d < 0.1 ? '就在附近' : d.toFixed(1) + ' 英里'; };
-const isDue = s => s['下次日期'] && s['下次日期'].slice(0, 10) <= today() && !['不做', '暂缓'].includes(stOf(s));
-const stTag = st => `<span class="st" style="background:${COLOR[st] || '#8a94a3'}${['未拜访', 'Evans的店', '批发商'].includes(st) ? ';color:#0f1b2d' : ''}">${esc(st)}</span>`;
-
-// ---------- 接口 ----------
-async function apiGet() {
-  const r = await fetch(S.api + '?t=' + encodeURIComponent(S.key));
-  const j = await r.json(); if (!j.ok) throw new Error(j.error); return j;
-}
-async function apiPost(body) {
-  body.t = S.key;
-  const r = await fetch(S.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
-  const j = await r.json(); if (!j.ok) throw new Error(j.error); return j;
-}
-async function load(quiet) {
-  try {
-    const j = await apiGet();
-    S.stores = j.stores; S.visits = j.visits; S.sales = j.sales || []; S.promos = j.promos || [];
-    try { localStorage.setItem('pd_cache', JSON.stringify({ stores: S.stores, visits: S.visits, sales: S.sales, promos: S.promos })); } catch (e) {}
-    renderAll(); if (!quiet) toast('已同步 ' + S.stores.length + ' 家店');
-  } catch (e) {
-    if (!quiet) toast('同步失败：' + e.message, 4000);
-    if (String(e.message).includes('密钥')) showLogin(e.message);
-  }
-}
-
-// ---------- 地图 ----------
-const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([33.45, -112.05], 10);
-const esri = n => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${n}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, attribution: '© Esri' });
-let street;
-try { street = L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/liberty', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap' }); } catch (e) { street = esri('World_Street_Map'); }
-street.addTo(map);
-const sat = L.layerGroup([esri('World_Imagery'), esri('Reference/World_Boundaries_and_Places')]);
-let isSat = false;
-$('layerBtn').onclick = () => { isSat = !isSat; if (isSat) { map.removeLayer(street); sat.addTo(map); } else { map.removeLayer(sat); street.addTo(map); } $('layerBtn').setAttribute('aria-pressed', isSat); };
-const layer = L.layerGroup().addTo(map);
-let meMarker = null, meAcc = null, firstFix = true;
-function drawMarkers() {
-  layer.clearLayers();
-  visibleStores().forEach(s => {
-    const p = ll(s); if (!p) return;
-    const st = stOf(s), sz = st === '批发商' ? 32 : st === 'Evans的店' ? 16 : 26, cls = st === '批发商' ? ' dist' : st === 'Evans的店' ? ' sm' : '';
-    const icon = L.divIcon({ className: '', html: `<div class="pin${cls}${isDue(s) ? ' due' : ''}" style="background:${COLOR[st]}"></div>`, iconSize: [sz, sz], iconAnchor: [sz / 2, st === '批发商' ? sz / 2 : sz] });
-    L.marker(p, { icon, title: s['店名'], zIndexOffset: st === '批发商' ? 500 : st === 'Evans的店' ? -500 : 0 }).on('click', () => openStore(s['ID'])).addTo(layer);
-  });
-}
-if ('geolocation' in navigator) {
-  navigator.geolocation.watchPosition(pos => {
-    S.me = [pos.coords.latitude, pos.coords.longitude];
-    if (!meMarker) {
-      meMarker = L.marker(S.me, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), zIndexOffset: 1000 }).addTo(map);
-      meAcc = L.circle(S.me, { radius: pos.coords.accuracy, color: '#1a73e8', weight: 1, fillOpacity: .08 }).addTo(map);
-    } else { meMarker.setLatLng(S.me); meAcc.setLatLng(S.me).setRadius(pos.coords.accuracy); }
-    if (firstFix) { firstFix = false; map.setView(S.me, 12); renderToday(); }
-  }, err => toast('拿不到定位：' + err.message, 3500), { enableHighAccuracy: true, maximumAge: 15000 });
-}
-$('locate').onclick = () => S.me ? map.setView(S.me, 15) : toast('还没拿到定位');
-
-// ---------- 过滤 ----------
-function visibleStores() {
-  const q = S.q.trim().toLowerCase();
-  return S.stores.filter(s => !S.hidden.has(stOf(s)) && (!q || [s['店名'], s['老板联系人'], s['地址'], s['电话'], s['备注']].join(' ').toLowerCase().includes(q)));
-}
-function renderChips() {
-  const cnt = {}; S.stores.forEach(s => { const k = stOf(s); cnt[k] = (cnt[k] || 0) + 1; });
-  $('chips').innerHTML = STATUSES.map(([n, , c]) => `<button class="chip${S.hidden.has(n) ? ' off' : ''}" data-s="${esc(n)}"><span class="dot" style="background:${c}"></span>${esc(n)} ${cnt[n] || 0}</button>`).join('');
-  $('chips').querySelectorAll('.chip').forEach(b => b.onclick = () => {
-    const n = b.dataset.s; S.hidden.has(n) ? S.hidden.delete(n) : S.hidden.add(n);
-    try { localStorage.setItem('pd_hidden', JSON.stringify([...S.hidden])); } catch (e) {}
-    renderAll();
-  });
-}
-$('q').oninput = e => { S.q = e.target.value; renderAll(); };
-
-// ---------- 店卡 ----------
-function navLinks(s) {
-  const p = ll(s), q = p ? p[0] + ',' + p[1] : encodeURIComponent(s['地址'] || s['店名']);
-  return { g: `https://www.google.com/maps/dir/?api=1&destination=${q}`, a: `https://maps.apple.com/?daddr=${q}&dirflg=d` };
-}
-function openStore(id) {
-  const s = S.stores.find(x => x['ID'] === id); if (!s) return;
-  S.cur = id; const st = stOf(s);
-  const vs = S.visits.filter(v => v['ID'] === id).sort((a, b) => String(b['时间']).localeCompare(String(a['时间']))).slice(0, 10);
-  const nl = navLinks(s);
-  const planned = String(s['下次日期'] || '').slice(0, 10);
-  const tel = String(s['电话'] || '').split('/')[0].trim();
-  $('sheetBody').innerHTML = `
-    <div class="row" style="justify-content:space-between"><div>${stTag(st)} <span class="mute">${esc(distTxt(s))}</span></div><button id="shClose" aria-label="关闭">关闭</button></div>
-    <h2>${esc(s['店名'])}</h2>
-    <div class="mute">${esc(s['地址'])}</div>
-    <div class="row" style="margin-top:10px">
-      <a href="${esc(nl.g)}" target="_blank" rel="noopener"><button class="blue">谷歌地图导航</button></a>
-      <a href="${esc(nl.a)}" target="_blank" rel="noopener"><button>苹果地图导航</button></a>
-      ${tel ? `<a href="tel:${esc(tel.replace(/[^\d+]/g, ''))}"><button>打电话</button></a>` : ''}
-    </div>
-    ${tel ? `<p class="mute" style="margin:6px 0 0">${esc(s['老板联系人'] || '')} ${esc(s['电话'])}</p>` : ''}
-    ${(() => { const m = mateHit(s['店名'], s['ID']); return m ? `<p style="margin:8px 0 0;padding:8px 10px;border-radius:10px;background:#fde8ef;color:#a61e4d">注意：简道云里有一家名字很像的「${esc(m['店名'])}」，${esc(stOf(m) === '同事的店' ? m['备注'] : 'Evans 跑过')}。进门前先确认是不是同一家。</p>` : ''; })()}
-    ${['同事的店', 'Evans的店', '批发商'].includes(st) ? `<p class="mute" style="margin:8px 0 0">${esc(s['备注'] || '')}</p>` : ''}
-    <h3>签到</h3>
-    <div class="seg" id="res">${RESULTS.map(r => `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
-    <div class="grid2"><div><label for="vDate">哪天去的</label><input id="vDate" type="date" value="${esc(today())}" max="${esc(today())}"></div><div></div></div>
-    <label for="vNote">这次聊了什么</label><textarea id="vNote" placeholder="老板说…"></textarea>
-    <h3>下次安排</h3>
-    <div class="grid2"><div><label for="fNext">下次去</label><input id="fNext" type="date" value="${esc(planned > today() ? planned : addDays(7))}"></div>
-    <div><label for="fAct">下次干什么</label><input id="fAct" value="${esc(planned > today() ? s['下次行动'] || '' : '')}" placeholder="回访看动销"></div></div>
-    <p><button class="pri" id="vGo" style="width:100%">签到并保存</button></p>
-    <details id="cardBox"><summary style="cursor:pointer;padding:10px 0;font-weight:600">店卡资料（点开修改）</summary>
-    <label for="fSt">状态</label><select id="fSt">${STATUSES.map(([n]) => `<option${n === st ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
-    <p class="mute" id="stNote" style="margin:4px 0 0">${esc(ST_NOTE[st] || '')}</p>
-    <div class="grid2">
-      <div><label for="fBoss">老板/联系人</label><input id="fBoss" value="${esc(s['老板联系人'])}"></div>
-      <div><label for="fTel">电话</label><input id="fTel" value="${esc(s['电话'])}"></div>
-      <div><label for="fOpen">开店日期</label><input id="fOpen" type="date" value="${esc(String(s['开店日期'] || '').slice(0, 10))}"></div>
-      <div><label for="fVal">寄卖货值（美元）</label><input id="fVal" inputmode="decimal" value="${esc(s['寄卖货值'])}"></div>
-    </div>
-    <label for="fGoods">铺货</label><input id="fGoods" value="${esc(s['铺货'])}">
-    <label for="fNote">备注</label><textarea id="fNote">${esc(s['备注'])}</textarea>
-    <label for="fName">店名</label><input id="fName" value="${esc(s['店名'])}">
-    <label for="fAddr">地址</label><input id="fAddr" value="${esc(s['地址'])}">
-    <p><button id="fSave" style="width:100%">只保存店卡（不算签到）</button></p>
-    </details>
-    <h3>拜访记录</h3>
-    <div>${vs.length ? vs.map(v => `<div class="item" style="cursor:default"><div class="grow"><b>${esc(v['结果'])}</b><span class="mute">${esc(v['时间'])}</span><div>${esc(v['备注'])}</div></div></div>`).join('') : '<p class="mute">还没有签到记录</p>'}</div>`;
-  let chosen = '';
-  $('res').querySelectorAll('button').forEach(b => b.onclick = () => { chosen = b.dataset.r; $('res').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
-  $('fSt').onchange = () => $('stNote').textContent = ST_NOTE[$('fSt').value] || '';
-  $('shClose').onclick = closeSheet;
-  $('vGo').onclick = async () => {
-    if (!chosen) return toast('先选这次的结果');
-    const day = $('vDate').value || today();
-    if (day > today()) return toast('不能签以后的日子');
-    const v = { 'ID': s['ID'], '店名': s['店名'], '结果': chosen, '备注': $('vNote').value, '日期': day, '下次日期': $('fNext').value, '下次行动': $('fAct').value };
-    if (S.me && day === today()) { v['纬度'] = S.me[0]; v['经度'] = S.me[1]; }
-    if (chosen === '寄售成功') { v['状态'] = '已寄卖'; if (!s['开店日期']) v['开店日期'] = day; if (!s['铺货']) v['铺货'] = FLAVORS; if (!s['寄卖货值']) v['寄卖货值'] = '388'; }
-    if (chosen === '收到补货单') v['状态'] = '已付费';
-    if (chosen === '拒绝') v['状态'] = '不做';
-    if (chosen === '见到老板，再跟进' && ['未拜访', '跑过没结果'].includes(st)) v['状态'] = '跟进中';
-    if (chosen === '老板不在' && st === '未拜访') v['状态'] = '跑过没结果';
-    $('vGo').disabled = true; $('vGo').textContent = '保存中…';
-    try {
-      const j = await apiPost({ a: 'visit', visit: v });
-      v['时间'] = j.time || day;
-      S.visits.push(v);
-      ['状态', '下次日期', '下次行动', '开店日期', '铺货', '寄卖货值'].forEach(k => { if (v[k]) s[k] = v[k]; });
-      if (!s['最近拜访'] || v['时间'] > s['最近拜访']) s['最近拜访'] = v['时间'];
-      toast(day === today() ? '签到成功' : '已补签 ' + day.slice(5)); renderAll(); openStore(s['ID']);
-    } catch (e) { toast('没存上：' + e.message, 4000); $('vGo').disabled = false; $('vGo').textContent = '签到并保存'; }
-  };
-  $('fSave').onclick = async () => {
-    const upd = { 'ID': s['ID'], '状态': $('fSt').value, '老板联系人': $('fBoss').value, '电话': $('fTel').value, '下次日期': $('fNext').value, '开店日期': $('fOpen').value, '下次行动': $('fAct').value, '铺货': $('fGoods').value, '寄卖货值': $('fVal').value, '备注': $('fNote').value, '店名': $('fName').value, '地址': $('fAddr').value };
-    $('fSave').disabled = true;
-    try { await apiPost({ a: 'save', store: upd }); Object.assign(s, upd); toast('店卡已保存'); renderAll(); openStore(s['ID']); }
-    catch (e) { toast('没存上：' + e.message, 4000); $('fSave').disabled = false; }
-  };
-  $('sheet').classList.add('on'); $('sheet').scrollTop = 0;
-}
-function closeSheet() { $('sheet').classList.remove('on'); S.cur = null; }
-function focusStore(id) { const s = S.stores.find(x => x['ID'] === id); const p = s && ll(s); show('map'); if (p) map.setView(p, 16); openStore(id); }
-
-// ---------- 新增门店 ----------
-$('addBtn').onclick = () => {
-  if (!S.adding) { S.adding = true; show('map'); $('cross').style.display = 'block'; if (S.me) map.setView(S.me, 17); toast('把十字对准那家店，再点一次加号', 3500); return; }
-  S.adding = false; $('cross').style.display = 'none';
-  const c = map.getCenter();
-  $('sheetBody').innerHTML = `<div class="row" style="justify-content:space-between"><h2>新增门店</h2><button id="shClose">取消</button></div>
-    <label for="nName">店名</label><input id="nName">
-    <label for="nAddr">地址</label><input id="nAddr" placeholder="正在查地址…">
-    <div class="grid2"><div><label for="nBoss">老板/联系人</label><input id="nBoss"></div><div><label for="nTel">电话</label><input id="nTel" inputmode="tel"></div></div>
-    <label for="nSt">状态</label><select id="nSt">${STATUSES.map(([n]) => `<option${n === '未拜访' ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
-    <label for="nNote">备注</label><textarea id="nNote"></textarea>
-    <p><button class="pri" id="nGo" style="width:100%">保存</button></p>`;
-  $('shClose').onclick = closeSheet; $('sheet').classList.add('on');
-  fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${c.lat}&lon=${c.lng}`).then(r => r.json()).then(j => { const a = j.address || {}; if (!$('nAddr').value) $('nAddr').value = [[a.house_number, a.road].filter(Boolean).join(' '), a.city || a.town, a.state, a.postcode].filter(Boolean).join(', '); }).catch(() => { $('nAddr').placeholder = '手动填一下地址'; });
-  $('nGo').onclick = async () => {
-    if (!$('nName').value.trim()) return toast('店名要填');
-    const hit = mateHit($('nName').value); if (hit && !$('nGo').dataset.ok) { $('nGo').dataset.ok = 1; return toast('简道云里有「' + hit['店名'] + '」（' + stOf(hit) + '），确认不是同一家再点一次保存', 5000); }
-    const addr = $('nAddr').value; const city = (addr.split(',')[1] || '').trim();
-    const st = { '店名': $('nName').value.trim(), '地址': addr, '城市': city, '老板联系人': $('nBoss').value, '电话': $('nTel').value, '状态': $('nSt').value, '备注': $('nNote').value, '纬度': c.lat.toFixed(7), '经度': c.lng.toFixed(7), '标注日期': today() };
-    $('nGo').disabled = true;
-    try { const j = await apiPost({ a: 'save', store: st }); S.stores.push(j.store); toast('已加上'); renderAll(); openStore(j.store['ID']); }
-    catch (e) { toast('没存上：' + e.message, 4000); $('nGo').disabled = false; }
-  };
-};
-
-// ---------- 今日 ----------
-function routeUrl(list) {
-  // 从当前位置出发，按"最近的下一家"排顺序，谷歌地图一次最多带 9 个途经点
-  let cur = S.me, left = list.filter(s => ll(s)), order = [];
-  while (left.length && order.length < 10) {
-    left.sort((a, b) => (miles(cur, ll(a)) ?? 0) - (miles(cur, ll(b)) ?? 0));
-    const n = left.shift(); order.push(n); cur = ll(n);
-  }
-  if (!order.length) return null;
-  const pt = s => ll(s).join(',');
-  const dest = order[order.length - 1], way = order.slice(0, -1);
-  return { n: order.length, url: 'https://www.google.com/maps/dir/?api=1' + (S.me ? '&origin=' + S.me.join(',') : '') + '&destination=' + pt(dest) + (way.length ? '&waypoints=' + way.map(pt).join('%7C') : '') + '&travelmode=driving' };
-}
-function renderToday() {
-  const due = S.stores.filter(isDue).sort((a, b) => (miles(S.me, ll(a)) ?? 999) - (miles(S.me, ll(b)) ?? 999));
-  const near = S.stores.filter(s => ['未拜访', '跑过没结果'].includes(stOf(s)) && ll(s)).map(s => [s, miles(S.me, ll(s))]).filter(x => x[1] == null || x[1] < 8).sort((a, b) => (stOf(a[0]) === '未拜访' ? 0 : 1) - (stOf(b[0]) === '未拜访' ? 0 : 1) || (a[1] ?? 999) - (b[1] ?? 999)).slice(0, 10).map(x => x[0]);
-  const upcoming = S.stores.filter(s => s['下次日期'] && s['下次日期'].slice(0, 10) > today() && !['不做', '暂缓'].includes(stOf(s))).sort((a, b) => a['下次日期'].localeCompare(b['下次日期'])).slice(0, 12);
-  const item = s => `<div class="item" data-id="${esc(s['ID'])}"><span class="dot" style="background:${COLOR[stOf(s)]}"></span><div class="grow"><b>${esc(s['店名'])}</b><span class="mute">${esc(s['下次行动'] || stOf(s) + (s['城市'] ? ' · ' + s['城市'] : ''))}</span></div><span class="mute">${esc(String(s['下次日期'] || '').slice(5, 10))} ${esc(distTxt(s))}</span></div>`;
-  const r = routeUrl(due);
-  $('today').innerHTML = `<h2>今天 ${esc(today())}</h2>
-    <div class="card"><h3 style="margin-top:0">该去的 ${due.length} 家</h3>${due.map(item).join('') || '<p class="mute">今天没有到期的回访</p>'}
-    ${r ? `<a href="${esc(r.url)}" target="_blank" rel="noopener"><button class="blue" style="width:100%;margin-top:8px">按顺路排好，谷歌地图一键导航（${r.n} 家）</button></a>` : ''}</div>
-    <div class="card"><h3 style="margin-top:0">附近还没拿下的</h3><p class="mute" style="margin-top:-4px">先列没去过的，再列跑过没结果的</p>${near.map(item).join('') || '<p class="mute">附近没有</p>'}</div>
-    <div class="card"><h3 style="margin-top:0">接下来</h3>${upcoming.map(item).join('') || '<p class="mute">没有排好的回访</p>'}</div>`;
-  bindItems('today');
-}
-function bindItems(id) { $(id).querySelectorAll('.item[data-id]').forEach(el => el.onclick = () => focusStore(el.dataset.id)); }
-
-// ---------- 客户 ----------
-function renderList() {
-  const vs = visibleStores();
-  $('list').innerHTML = `<div class="card"><h3 style="margin-top:0">颜色说明</h3>${STATUSES.map(([n, , c]) => `<div class="row" style="margin:4px 0"><span class="dot" style="background:${c}"></span><b style="font-size:14px">${esc(n)}</b><span class="mute">${esc(ST_NOTE[n])}</span></div>`).join('')}
-    <button id="kml" style="width:100%;margin-top:10px">导出全部门店到谷歌地图（KML 文件）</button>
-    <p class="mute" style="margin:6px 0 0">导出后在电脑上打开 Google My Maps，新建地图，点"导入"选这个文件；之后手机谷歌地图的"已保存 → 地图"里就能看到。</p></div>` +
-  STATUSES.map(([n, , c]) => {
-    const g = vs.filter(s => stOf(s) === n).sort((a, b) => (miles(S.me, ll(a)) ?? 999) - (miles(S.me, ll(b)) ?? 999));
-    if (!g.length) return '';
-    return `<div class="card"><h3 style="margin-top:0"><span class="dot" style="background:${c}"></span> ${esc(n)} · ${g.length}</h3>${g.map(s => `<div class="item" data-id="${esc(s['ID'])}"><div class="grow"><b>${esc(s['店名'])}</b><span class="mute">${esc([s['老板联系人'], s['城市']].filter(Boolean).join(' · '))}</span></div><span class="mute">${esc(distTxt(s))}</span></div>`).join('')}</div>`;
-  }).join('');
-  bindItems('list');
-  $('kml').onclick = exportKml;
-}
-function exportKml() {
-  const x = t => String(t ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  const folders = STATUSES.map(([n]) => {
-    const g = S.stores.filter(s => stOf(s) === n && ll(s)); if (!g.length) return '';
-    return `<Folder><name>${x(n)}</name>${g.map(s => { const p = ll(s); return `<Placemark><name>${x(s['店名'])}</name><description>${x([n, s['老板联系人'], s['电话'], s['下次行动'], s['备注']].filter(Boolean).join(' | '))}</description><Point><coordinates>${p[1]},${p[0]},0</coordinates></Point></Placemark>`; }).join('')}</Folder>`;
-  }).join('');
-  const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>跑店门店 ${today()}</name>${folders}</Document></kml>`;
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' })); a.download = '跑店门店-' + today() + '.kml'; document.body.appendChild(a); a.click(); a.remove();
-  toast('已导出');
-}
-
-// ---------- 团队对比 ----------
-function teamStats() {
-  const isWh = (name, qty) => /wholesale|distro|批发/i.test(name) || qty >= 100 || S.stores.some(s => stOf(s) === '批发商' && normName(s['店名']) && normName(s['店名']) === normName(name));
-  const P = {};
-  const get = n => P[n] = P[n] || { name: n, total: 0, wh: 0, retail: 0, moves: 0, stores: {}, first: '', last: '', ph: 0, pq: 0, pn: 0 };
-  (S.sales || []).forEach(r => {
-    const n = String(r['业务员'] || '').trim(); if (!n) return; const q = +r['数量'] || 0, c = String(r['客户名称'] || ''), d = String(r['日期'] || '').slice(0, 10);
-    const p = get(n);
-    if (/周转仓/.test(c)) { p.moves += q; return; }
-    p.total += q; if (!p.first || d < p.first) p.first = d; if (d > p.last) p.last = d;
-    if (isWh(c, q)) p.wh += q; else { p.retail += q; const k = normName(c) || c; (p.stores[k] = p.stores[k] || []).push(d); }
-  });
-  (S.promos || []).forEach(r => { const n = String(r['人员'] || '').trim(); if (!n) return; const p = get(n); p.ph += +r['时长'] || 0; p.pq += +r['数量'] || 0; p.pn++; });
-  return Object.values(P).map(p => {
-    const st = Object.values(p.stores), nStores = st.length, re = st.filter(x => x.length > 1).length;
-    const days = p.first ? Math.max(7, (new Date(today()) - new Date(p.first)) / 864e5 + 1) : 0;
-    const perWeek = days ? nStores / days * 7 : 0, whPct = p.total ? p.wh / p.total : 0, reRate = nStores ? re / nStores : 0, eff = p.ph ? p.pq / p.ph : 0;
-    const tags = [];
-    if (whPct >= .3) tags.push('靠批发商拉量');
-    if (perWeek >= 4) tags.push('开店快');
-    if (nStores >= 3 && reRate >= .3) tags.push('回头补货多');
-    if (nStores >= 8 && reRate < .3) tags.push('开得多、补货少');
-    if (eff >= 2 && p.ph >= 10) tags.push('动销能打');
-    if (p.ph >= 10 && eff < 1.2) tags.push('动销效率偏低');
-    if (nStores >= 8 && p.ph < 6) tags.push('自己很少做动销');
-    if (p.moves && !nStores) tags.push('主要管调货');
-    return Object.assign(p, { nStores, re, perWeek, whPct, reRate, eff, tags });
-  }).filter(p => p.total || p.ph).sort((a, b) => b.total - a.total || b.ph - a.ph);
-}
-function renderTeam() {
-  const T = teamStats(); if (!T.length) return '<div class="card"><h3 style="margin-top:0">团队对比</h3><p class="mute">还没有同步到出货和动销数据，等每天的自动同步跑一次就有了。</p></div>';
-  const sel = p => p.total > 0, pro = p => p.ph > 0;
-  const dates = (S.sales || []).map(r => String(r['日期']).slice(0, 10)).filter(Boolean).sort();
-  const metric = (label, f, fmt, only) => { const L = T.filter(only || (() => true)); const mx = Math.max(...L.map(f), 0.0001); return `<div style="margin:12px 0 4px"><b style="font-size:14px">${label}</b></div>` + L.map(p => `<div class="row" style="gap:8px;margin:3px 0;flex-wrap:nowrap"><span style="width:76px;flex:none;font-size:13px${p.name === ME ? ';font-weight:700;color:var(--accent)' : ''}">${esc(p.name)}</span><div class="bar" style="flex:1;margin:0"><i style="width:${f(p) / mx * 100}%${p.name === ME ? '' : ';background:#8a94a3'}"></i></div><span style="width:64px;flex:none;text-align:right;font-size:13px">${fmt(f(p))}</span></div>`).join(''); };
-  return `<div class="card"><h3 style="margin-top:0">团队对比</h3><p class="mute" style="margin-top:-4px">简道云首页报表，${esc(dates[0] || '')} 到 ${esc(dates[dates.length - 1] || '')}。只算出货，看不出寄售还是付费；调去周转仓的货不算业绩。</p>
-    ${metric('出货总量（个）', p => p.total, v => v.toLocaleString(), sel)}
-    ${metric('其中卖给批发商 / 大单', p => p.wh, v => v.toLocaleString(), sel)}
-    ${metric('零售门店数', p => p.nStores, v => v, sel)}
-    ${metric('每周新开零售店', p => p.perWeek, v => v.toFixed(1), sel)}
-    ${metric('有补货的店占比', p => p.reRate, v => Math.round(v * 100) + '%', sel)}
-    ${metric('动销总时长（小时）', p => p.ph, v => v, pro)}
-    ${metric('动销效率（个/小时，满8小时才算）', p => p.ph >= 8 ? p.eff : 0, v => v ? v.toFixed(1) : '样本少', pro)}
-  </div>` + T.map(p => `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(p.name)}${p.name === ME ? '（我）' : ''}</h3><span class="mute">${esc(p.first ? p.first.slice(5) + ' 起' : '')}</span></div>
-    <div class="row" style="margin:8px 0">${p.tags.map(t => `<span class="st" style="background:#0f1b2d">${esc(t)}</span>`).join('') || '<span class="mute">数据还少，看不出打法</span>'}</div>
-    <div class="mute">出货 ${p.total} 个（批发 ${p.wh}，零售 ${p.retail}）· 零售店 ${p.nStores} 家，${p.re} 家补过货${p.moves ? ' · 调周转仓 ' + p.moves + ' 个' : ''} · 动销 ${p.pn} 次 ${p.ph} 小时卖 ${p.pq} 个</div></div>`).join('');
-}
-// ---------- 看板 ----------
-function renderDash() {
-  const t = today(), d = new Date(), wk = new Date(d); wk.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  const wkStr = wk.getFullYear() + '-' + String(wk.getMonth() + 1).padStart(2, '0') + '-' + String(wk.getDate()).padStart(2, '0');
-  const mStr = t.slice(0, 7);
-  const mine = S.stores.filter(s => !['同事的店', 'Evans的店', '批发商'].includes(stOf(s)));
-  const opened = mine.filter(s => s['开店日期']);
-  const wkOpen = opened.filter(s => s['开店日期'].slice(0, 10) >= wkStr).length;
-  const mOpen = opened.filter(s => s['开店日期'].slice(0, 7) === mStr).length;
-  const live = S.stores.filter(s => ['已寄卖', '已付费'].includes(s['状态']));
-  const val = live.reduce((a, s) => a + (parseFloat(s['寄卖货值']) || 0), 0);
-  const tv = S.visits.filter(v => String(v['时间']).slice(0, 10) === t);
-  const wv = S.visits.filter(v => String(v['时间']).slice(0, 10) >= wkStr);
-  const touched = new Set(S.visits.map(v => v['ID'])).size;
-  const todayOpen = S.stores.filter(s => String(s['开店日期']).slice(0, 10) === t);
-  const tomorrow = S.stores.filter(s => String(s['下次日期']).slice(0, 10) === addDays(1));
-  const report = `${t.slice(5)} 工作汇报\n今日拜访 ${new Set(tv.map(v => v['ID'])).size} 家，新开 ${todayOpen.length} 家${todayOpen.length ? '：' + todayOpen.map(s => s['店名']).join('、') : ''}\n本周开店 ${wkOpen} 家，本月 ${mOpen} 家\n在铺门店 ${live.length} 家，寄卖货值 $${val.toLocaleString()}\n明日计划：${tomorrow.map(s => s['店名'] + (s['下次行动'] ? '（' + s['下次行动'] + '）' : '')).join('、') || '扫新店'}`;
-  $('dash').innerHTML = `<h2>${mOpen >= MONTH_GOAL ? '本月指标已完成' : '本月还差 ' + (MONTH_GOAL - mOpen) + ' 家'}</h2>
-    <div class="kpis">
-      <div class="card"><div class="mute">本月开店 / 目标</div><div class="big">${mOpen}<span class="mute" style="font-size:16px"> / ${MONTH_GOAL}</span></div><div class="bar"><i style="width:${Math.min(100, mOpen / MONTH_GOAL * 100)}%"></i></div></div>
-      <div class="card"><div class="mute">本周开店</div><div class="big">${wkOpen}</div></div>
-      <div class="card"><div class="mute">在铺门店</div><div class="big">${live.length}</div><div class="mute">寄卖货值 $${val.toLocaleString()}</div></div>
-      <div class="card"><div class="mute">今日 / 本周签到</div><div class="big">${tv.length}<span class="mute" style="font-size:16px"> / ${wv.length}</span></div></div>
-    </div>
-    <div class="card"><h3 style="margin-top:0">转化</h3>
-      ${[['我库里的店', mine.length], ['拜访过', touched], ['铺了货', opened.length], ['付费补货', mine.filter(s => s['状态'] === '已付费').length]].map(([k, v]) => `<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><span>${k}</span><b>${v}</b></div><div class="bar"><i style="width:${mine.length ? v / mine.length * 100 : 0}%"></i></div></div>`).join('')}
-    </div>
-    <div class="card"><h3 style="margin-top:0">今日汇报</h3><pre id="rep">${esc(report)}</pre><button class="pri" id="cp" style="width:100%">复制，贴到群里</button></div>` + renderTeam();
-  $('cp').onclick = () => navigator.clipboard.writeText(report).then(() => toast('已复制')).catch(() => toast('复制不了，长按上面文字手动复制'));
-}
-
-// ---------- 切换 ----------
-function show(v) {
-  document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === v));
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  ['locate', 'addBtn', 'layerBtn'].forEach(id => $(id).style.display = v === 'map' ? 'grid' : 'none');
-  if (v === 'map') setTimeout(() => map.invalidateSize(), 50);
-}
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => { closeSheet(); show(b.dataset.v); });
-function renderAll() { renderChips(); drawMarkers(); renderToday(); renderList(); renderDash(); }
-$('refresh').onclick = () => load();
-
-// ---------- 登录 ----------
-function showLogin(msg) { $('login').style.display = 'block'; $('lgApi').value = S.api; $('lgKey').value = S.key; $('lgErr').textContent = msg || ''; }
-$('lgGo').onclick = async () => {
-  S.api = $('lgApi').value.trim(); S.key = $('lgKey').value.trim();
-  try { await apiGet(); localStorage.setItem('pd_api', S.api); localStorage.setItem('pd_key', S.key); $('login').style.display = 'none'; load(); }
-  catch (e) { $('lgErr').textContent = '连不上：' + e.message; }
-};
-
-// ---------- 启动 ----------
-try { const c = JSON.parse(localStorage.getItem('pd_cache') || 'null'); if (c) { S.stores = c.stores; S.visits = c.visits; S.sales = c.sales || []; S.promos = c.promos || []; } } catch (e) {}
-renderAll();
-if (!S.api || !S.key) showLogin(); else load(true);
-setInterval(() => { if (!document.hidden && S.api && S.key) load(true); }, 120000);
-}
-</script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

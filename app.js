@@ -614,10 +614,7 @@ function renderPay() {
   const setKeys = [['底薪每月', '底薪（每月，税前）'], ['入职日期', '入职日期', 'date'], ['每支单价', '每支单价（$48.50/盒 ÷ 每盒支数）'], ['每盒支数', '每盒几支'], ['销售提成率', '销售提成率（0.05 = 5%）'], ['批发提成率', '批发提成率'], ['动销每支', '动销每支奖励'], ['餐补每天', '餐补每天'], ['车补每天', '车补每天'], ['出差开始', '出差开始', 'date'], ['出差结束', '出差结束（还在出差就空着）', 'date'], ['不算出差天数', '中间回家不算的天数'], ['赊销上限', '赊销上限'], ['我的名字', '简道云里我的名字']];
   const ms = today().slice(0, 7), rule = bonusRule(ms) || { '起': 5, '一档': 50, '二线': 10, '二档': 100, '批发': 50, '动销覆盖': 0.5 };
   $('pay').innerHTML = `<h2>在 Rrozz 赚了多少</h2>
-    <div class="card"><div class="mute">从 ${esc(cfg('入职日期'))} 到今天，应得合计（税前）</div><div class="big" style="margin-top:4px">${usd2(E.total)}</div>
-      <div class="row sb" style="margin-top:10px"><span>已经到手</span><b>${usd2(E.gotSum)}</b></div>
-      <div class="bar"><i style="width:${Math.min(100, E.total ? E.gotSum / E.total * 100 : 0)}%;background:var(--good)"></i></div>
-      <p class="mute" style="margin:8px 0 0">粗算还没到手 ${usd2(Math.max(0, E.total - E.gotSum))}。工资到账是扣过税的，扣掉的税不会再发给你，所以真正还欠你的比这个数小。</p></div>
+    <div class="card"><div class="mute">从 ${esc(cfg('入职日期'))} 到今天，应得合计（税前）</div><div class="big" style="margin-top:4px">${usd2(E.total)}</div></div>
     <div class="card"><h3 style="margin-top:0">预估税后（加州、单身）</h3>
       <div class="big">${usd2(E.net)}</div>
       <div class="money"><div><div>底薪 W-2 税后</div><div class="mute">税前 ${usd2(E.baseAmt)}，扣税约 ${(E.tax.rate * 100).toFixed(1)}%</div></div><div><b>${usd2(E.w2Net)}</b></div></div>
@@ -626,6 +623,9 @@ function renderPay() {
         ${[['联邦所得税', E.tax.fed], ['社安 + 医保 7.65%', E.tax.fica], ['加州所得税', E.tax.ca], ['加州 SDI 1.3%', E.tax.sdi]].map(([k, v]) => `<div class="money"><div>${k}</div><div><b>${usd2(v / 12)}/月</b></div></div>`).join('')}
         <div class="money"><div>每月到手约</div><div><b>${usd2(cfg('底薪每月') - E.tax.sum / 12)}</b></div></div>
       </details>
+      <div class="row sb" style="margin-top:12px"><span>已经到手</span><b>${usd2(E.gotSum)}</b></div>
+      <div class="bar"><i style="width:${Math.min(100, E.net ? E.gotSum / E.net * 100 : 0)}%;background:var(--good)"></i></div>
+      <div class="row sb" style="margin-top:10px"><span>税后还没到手</span><b style="font-size:20px">${usd2(Math.max(0, E.net - E.gotSum))}</b></div>
       <p class="mute" style="margin:8px 0 0">按 2026 年税率、全年都拿这个底薪粗算，实际以工资单为准。现金提成公司不扣税，但报税时还是算收入；出差补贴如果是按标准报销的，一般不算收入。</p></div>
     <div class="card"><h3 style="margin-top:0">应得明细</h3>${E.rows.map(r => `<div class="money"><div><div>${esc(r.k)}</div><div class="mute">${esc(r.note)}</div></div><div style="text-align:right"><b>${usd2(r.v)}</b>${r.id ? `<div><button class="mute" data-del="${esc(r.id)}" style="min-height:30px;padding:2px 8px;font-size:12px">删</button></div>` : ''}</div></div>`).join('')}</div>
     <div class="card"><h3 style="margin-top:0">已到手</h3>${E.got.length ? E.got.slice().sort((a, b) => String(b['日期']).localeCompare(String(a['日期']))).map(r => `<div class="money"><div><div>${esc(r['类型'])} <span class="mute">${esc(r['日期'])}</span></div><div class="mute">${esc(r['备注'])}</div></div><div style="text-align:right"><b>${usd2(r['金额'])}</b><div><button class="mute" data-del="${esc(r['ID'])}" style="min-height:30px;padding:2px 8px;font-size:12px">删</button></div></div></div>`).join('') : '<p class="mute">还没记</p>'}</div>

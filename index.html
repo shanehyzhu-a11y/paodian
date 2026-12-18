@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--bg:#f4f6f9;--card:#fff;--ink:#0f1b2d;--mute:#5d6b7e;--line:#e2e7ee;--accent:#ff6a13;--blue:#1a73e8;
---s-consign:#1f9d55;--s-paid:#0b6bcb;--s-follow:#f08c00;--s-unk:#8a94a3;--s-hold:#c92a2a;--s-no:#343a40}
+--s-consign:#1f9d55;--s-paid:#0b6bcb;--s-follow:#f08c00;--s-unk:#8a94a3;--s-new:#c3cad5;--s-hold:#c92a2a;--s-no:#343a40}
 @media (prefers-color-scheme:dark){:root{--bg:#0c1420;--card:#15202f;--ink:#e8eef6;--mute:#9aa8ba;--line:#26344a}}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;-webkit-tap-highlight-color:transparent}
@@ -85,6 +85,7 @@ pre{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:10px;fo
     <div id="map" class="view on"></div>
     <svg id="cross" viewBox="0 0 30 30"><circle cx="15" cy="15" r="6" fill="none" stroke="#ff6a13" stroke-width="3"/><path d="M15 0v9M15 21v9M0 15h9M21 15h9" stroke="#ff6a13" stroke-width="3"/></svg>
     <button class="fab" id="locate" style="bottom:20px" aria-label="回到我的位置"><svg viewBox="0 0 24 24" fill="none" stroke="#1a73e8" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+    <button class="fab" id="layerBtn" style="bottom:136px" aria-label="切换卫星图"><svg viewBox="0 0 24 24" fill="none" stroke="#0f1b2d" stroke-width="2"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
     <button class="fab" id="addBtn" style="bottom:78px" aria-label="新增门店"><svg viewBox="0 0 24 24" fill="none" stroke="#ff6a13" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg></button>
     <div id="today" class="view"></div>
     <div id="list" class="view"></div>
@@ -118,12 +119,15 @@ const STATUSES = [
   ['已付费', 'var(--s-paid)', '#0b6bcb'],
   ['已寄卖', 'var(--s-consign)', '#1f9d55'],
   ['跟进中', 'var(--s-follow)', '#f08c00'],
-  ['待确认', 'var(--s-unk)', '#8a94a3'],
+  ['跑过没结果', 'var(--s-unk)', '#8a94a3'],
+  ['未拜访', 'var(--s-new)', '#c3cad5'],
   ['暂缓', 'var(--s-hold)', '#c92a2a'],
   ['不做', 'var(--s-no)', '#343a40']
 ];
 const COLOR = Object.fromEntries(STATUSES.map(s => [s[0], s[2]]));
-const RESULTS = ['铺货成功', '收到补货单', '做了推广', '见到老板，再跟进', '老板不在', '拒绝'];
+const RESULTS = ['寄售成功', '收到补货单', '做了动销', '见到老板，再跟进', '老板不在', '拒绝'];
+const ST_NOTE = {'已付费':'店家已经付钱进货','已寄卖':'签了寄售单，货在店里','跟进中':'谈过，有戏，约了下次','跑过没结果':'去过，没谈成也没约','未拜访':'还没去过','暂缓':'有原因先放着（比如只从别的批发商进货）','不做':'明确拒绝或不值得做'};
+const stOf = s => s['状态'] === '待确认' ? '跑过没结果' : (s['状态'] || '未拜访');
 const FLAVORS = 'SM/WI/BRI/VB/CM/SAI/DFL/JPI 各1盒，$48.50/盒';
 
 const S = { api: '', key: '', stores: [], visits: [], me: null, hidden: new Set(), q: '', cur: null, adding: false };
@@ -137,8 +141,8 @@ const toast = (m, ms = 2200) => { const t = $('toast'); t.textContent = m; t.sty
 const ll = s => { const a = parseFloat(s['纬度']), b = parseFloat(s['经度']); return isFinite(a) && isFinite(b) && a ? [a, b] : null; };
 const miles = (a, b) => { if (!a || !b) return null; const R = 3958.8, r = x => x * Math.PI / 180; const dl = r(b[0] - a[0]), dg = r(b[1] - a[1]); const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dg / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 const distTxt = s => { const d = miles(S.me, ll(s)); return d == null ? '' : d < 0.1 ? '就在附近' : d.toFixed(1) + ' 英里'; };
-const isDue = s => s['下次日期'] && s['下次日期'].slice(0, 10) <= today() && !['不做', '暂缓'].includes(s['状态']);
-const stTag = st => `<span class="st" style="background:${COLOR[st] || '#8a94a3'}">${esc(st || '待确认')}</span>`;
+const isDue = s => s['下次日期'] && s['下次日期'].slice(0, 10) <= today() && !['不做', '暂缓'].includes(stOf(s));
+const stTag = st => `<span class="st" style="background:${COLOR[st] || '#8a94a3'}${st === '未拜访' ? ';color:#0f1b2d' : ''}">${esc(st)}</span>`;
 
 // ---------- 接口 ----------
 async function apiGet() {
@@ -164,14 +168,18 @@ async function load(quiet) {
 
 // ---------- 地图 ----------
 const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([33.45, -112.05], 10);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+const street = L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/${dark ? 'dark_all' : 'voyager'}/{z}/{x}/{y}{r}.png`, { maxZoom: 20, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }).addTo(map);
+const sat = L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '© Esri' }), L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd' })]);
+let isSat = false;
+$('layerBtn').onclick = () => { isSat = !isSat; if (isSat) { map.removeLayer(street); sat.addTo(map); } else { map.removeLayer(sat); street.addTo(map); } $('layerBtn').setAttribute('aria-pressed', isSat); };
 const layer = L.layerGroup().addTo(map);
 let meMarker = null, meAcc = null, firstFix = true;
 function drawMarkers() {
   layer.clearLayers();
   visibleStores().forEach(s => {
     const p = ll(s); if (!p) return;
-    const icon = L.divIcon({ className: '', html: `<div class="pin${isDue(s) ? ' due' : ''}" style="background:${COLOR[s['状态']] || '#8a94a3'}"></div>`, iconSize: [26, 26], iconAnchor: [13, 26] });
+    const icon = L.divIcon({ className: '', html: `<div class="pin${isDue(s) ? ' due' : ''}" style="background:${COLOR[stOf(s)]}"></div>`, iconSize: [26, 26], iconAnchor: [13, 26] });
     L.marker(p, { icon, title: s['店名'] }).on('click', () => openStore(s['ID'])).addTo(layer);
   });
 }
@@ -190,10 +198,10 @@ $('locate').onclick = () => S.me ? map.setView(S.me, 15) : toast('还没拿到�
 // ---------- 过滤 ----------
 function visibleStores() {
   const q = S.q.trim().toLowerCase();
-  return S.stores.filter(s => !S.hidden.has(s['状态'] || '待确认') && (!q || [s['店名'], s['老板联系人'], s['地址'], s['电话'], s['备注']].join(' ').toLowerCase().includes(q)));
+  return S.stores.filter(s => !S.hidden.has(stOf(s)) && (!q || [s['店名'], s['老板联系人'], s['地址'], s['电话'], s['备注']].join(' ').toLowerCase().includes(q)));
 }
 function renderChips() {
-  const cnt = {}; S.stores.forEach(s => { const k = s['状态'] || '待确认'; cnt[k] = (cnt[k] || 0) + 1; });
+  const cnt = {}; S.stores.forEach(s => { const k = stOf(s); cnt[k] = (cnt[k] || 0) + 1; });
   $('chips').innerHTML = STATUSES.map(([n, , c]) => `<button class="chip${S.hidden.has(n) ? ' off' : ''}" data-s="${esc(n)}"><span class="dot" style="background:${c}"></span>${esc(n)} ${cnt[n] || 0}</button>`).join('');
   $('chips').querySelectorAll('.chip').forEach(b => b.onclick = () => {
     const n = b.dataset.s; S.hidden.has(n) ? S.hidden.delete(n) : S.hidden.add(n);
@@ -204,62 +212,75 @@ function renderChips() {
 $('q').oninput = e => { S.q = e.target.value; renderAll(); };
 
 // ---------- 店卡 ----------
+function navLinks(s) {
+  const p = ll(s), q = p ? p[0] + ',' + p[1] : encodeURIComponent(s['地址'] || s['店名']);
+  return { g: `https://www.google.com/maps/dir/?api=1&destination=${q}`, a: `https://maps.apple.com/?daddr=${q}&dirflg=d` };
+}
 function openStore(id) {
   const s = S.stores.find(x => x['ID'] === id); if (!s) return;
-  S.cur = id; const p = ll(s);
-  const vs = S.visits.filter(v => v['ID'] === id).slice(-8).reverse();
-  const nav = p ? `https://www.google.com/maps/dir/?api=1&destination=${p[0]},${p[1]}` : (s['地址'] ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s['地址']) : '');
+  S.cur = id; const st = stOf(s);
+  const vs = S.visits.filter(v => v['ID'] === id).sort((a, b) => String(b['时间']).localeCompare(String(a['时间']))).slice(0, 10);
+  const nl = navLinks(s);
+  const planned = String(s['下次日期'] || '').slice(0, 10);
+  const tel = String(s['电话'] || '').split('/')[0].trim();
   $('sheetBody').innerHTML = `
-    <div class="row" style="justify-content:space-between"><div>${stTag(s['状态'])} <span class="mute">${esc(distTxt(s))}</span></div><button id="shClose" aria-label="关闭">关闭</button></div>
+    <div class="row" style="justify-content:space-between"><div>${stTag(st)} <span class="mute">${esc(distTxt(s))}</span></div><button id="shClose" aria-label="关闭">关闭</button></div>
     <h2>${esc(s['店名'])}</h2>
     <div class="mute">${esc(s['地址'])}</div>
     <div class="row" style="margin-top:10px">
-      ${nav ? `<a href="${esc(nav)}" target="_blank" rel="noopener"><button class="blue">导航过去</button></a>` : ''}
-      ${s['电话'] ? `<a href="tel:${esc(String(s['电话']).split('/')[0].replace(/[^\d+]/g, ''))}"><button>打电话 ${esc(String(s['电话']).split('/')[0])}</button></a>` : ''}
+      <a href="${esc(nl.g)}" target="_blank" rel="noopener"><button class="blue">谷歌地图导航</button></a>
+      <a href="${esc(nl.a)}" target="_blank" rel="noopener"><button>苹果地图导航</button></a>
+      ${tel ? `<a href="tel:${esc(tel.replace(/[^\d+]/g, ''))}"><button>打电话</button></a>` : ''}
     </div>
+    ${tel ? `<p class="mute" style="margin:6px 0 0">${esc(s['老板联系人'] || '')} ${esc(s['电话'])}</p>` : ''}
     <h3>签到</h3>
     <div class="seg" id="res">${RESULTS.map(r => `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+    <div class="grid2"><div><label for="vDate">哪天去的</label><input id="vDate" type="date" value="${esc(today())}" max="${esc(today())}"></div><div></div></div>
     <label for="vNote">这次聊了什么</label><textarea id="vNote" placeholder="老板说…"></textarea>
-    <div class="grid2"><div><label for="vNext">下次去</label><input id="vNext" type="date" value="${esc(addDays(7))}"></div>
-    <div><label for="vAct">下次干什么</label><input id="vAct" placeholder="回访看动销"></div></div>
+    <h3>下次安排</h3>
+    <div class="grid2"><div><label for="fNext">下次去</label><input id="fNext" type="date" value="${esc(planned > today() ? planned : addDays(7))}"></div>
+    <div><label for="fAct">下次干什么</label><input id="fAct" value="${esc(planned > today() ? s['下次行动'] || '' : '')}" placeholder="回访看动销"></div></div>
     <p><button class="pri" id="vGo" style="width:100%">签到并保存</button></p>
-    <h3>店卡</h3>
-    <label for="fSt">状态</label><select id="fSt">${STATUSES.map(([n]) => `<option${n === (s['状态'] || '待确认') ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    <details id="cardBox"><summary style="cursor:pointer;padding:10px 0;font-weight:600">店卡资料（点开修改）</summary>
+    <label for="fSt">状态</label><select id="fSt">${STATUSES.map(([n]) => `<option${n === st ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    <p class="mute" id="stNote" style="margin:4px 0 0">${esc(ST_NOTE[st] || '')}</p>
     <div class="grid2">
       <div><label for="fBoss">老板/联系人</label><input id="fBoss" value="${esc(s['老板联系人'])}"></div>
       <div><label for="fTel">电话</label><input id="fTel" value="${esc(s['电话'])}"></div>
-      <div><label for="fNext">下次日期</label><input id="fNext" type="date" value="${esc(String(s['下次日期'] || '').slice(0, 10))}"></div>
       <div><label for="fOpen">开店日期</label><input id="fOpen" type="date" value="${esc(String(s['开店日期'] || '').slice(0, 10))}"></div>
+      <div><label for="fVal">寄卖货值（美元）</label><input id="fVal" inputmode="decimal" value="${esc(s['寄卖货值'])}"></div>
     </div>
-    <label for="fAct">下次行动</label><input id="fAct" value="${esc(s['下次行动'])}">
     <label for="fGoods">铺货</label><input id="fGoods" value="${esc(s['铺货'])}">
-    <label for="fVal">寄卖货值（美元）</label><input id="fVal" inputmode="decimal" value="${esc(s['寄卖货值'])}">
     <label for="fNote">备注</label><textarea id="fNote">${esc(s['备注'])}</textarea>
     <label for="fName">店名</label><input id="fName" value="${esc(s['店名'])}">
     <label for="fAddr">地址</label><input id="fAddr" value="${esc(s['地址'])}">
-    <p><button id="fSave" style="width:100%">保存店卡</button></p>
+    <p><button id="fSave" style="width:100%">只保存店卡（不算签到）</button></p>
+    </details>
     <h3>拜访记录</h3>
-    <div>${vs.length ? vs.map(v => `<div class="item" style="cursor:default"><div class="grow"><b>${esc(v['结果'])}</b><span class="mute">${esc(v['时间'])}</span><div>${esc(v['备注'])}</div></div></div>`).join('') : '<p class="mute">还没有签到记录</p>'}</div>
-    <p class="mute">最近拜访：${esc(s['最近拜访'] || '无')}</p>`;
+    <div>${vs.length ? vs.map(v => `<div class="item" style="cursor:default"><div class="grow"><b>${esc(v['结果'])}</b><span class="mute">${esc(v['时间'])}</span><div>${esc(v['备注'])}</div></div></div>`).join('') : '<p class="mute">还没有签到记录</p>'}</div>`;
   let chosen = '';
   $('res').querySelectorAll('button').forEach(b => b.onclick = () => { chosen = b.dataset.r; $('res').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+  $('fSt').onchange = () => $('stNote').textContent = ST_NOTE[$('fSt').value] || '';
   $('shClose').onclick = closeSheet;
   $('vGo').onclick = async () => {
     if (!chosen) return toast('先选这次的结果');
-    const v = { 'ID': s['ID'], '店名': s['店名'], '结果': chosen, '备注': $('vNote').value, '下次日期': $('vNext').value, '下次行动': $('vAct').value };
-    if (S.me) { v['纬度'] = S.me[0]; v['经度'] = S.me[1]; }
-    if (chosen === '铺货成功') { v['状态'] = '已寄卖'; if (!s['开店日期']) v['开店日期'] = today(); if (!s['铺货']) v['铺货'] = FLAVORS; if (!s['寄卖货值']) v['寄卖货值'] = '388'; }
+    const day = $('vDate').value || today();
+    if (day > today()) return toast('不能签以后的日子');
+    const v = { 'ID': s['ID'], '店名': s['店名'], '结果': chosen, '备注': $('vNote').value, '日期': day, '下次日期': $('fNext').value, '下次行动': $('fAct').value };
+    if (S.me && day === today()) { v['纬度'] = S.me[0]; v['经度'] = S.me[1]; }
+    if (chosen === '寄售成功') { v['状态'] = '已寄卖'; if (!s['开店日期']) v['开店日期'] = day; if (!s['铺货']) v['铺货'] = FLAVORS; if (!s['寄卖货值']) v['寄卖货值'] = '388'; }
     if (chosen === '收到补货单') v['状态'] = '已付费';
     if (chosen === '拒绝') v['状态'] = '不做';
-    if (chosen === '见到老板，再跟进' && (!s['状态'] || s['状态'] === '待确认')) v['状态'] = '跟进中';
+    if (chosen === '见到老板，再跟进' && ['未拜访', '跑过没结果'].includes(st)) v['状态'] = '跟进中';
+    if (chosen === '老板不在' && st === '未拜访') v['状态'] = '跑过没结果';
     $('vGo').disabled = true; $('vGo').textContent = '保存中…';
     try {
-      await apiPost({ a: 'visit', visit: v });
-      const now = new Date(); v['时间'] = today() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      const j = await apiPost({ a: 'visit', visit: v });
+      v['时间'] = j.time || day;
       S.visits.push(v);
       ['状态', '下次日期', '下次行动', '开店日期', '铺货', '寄卖货值'].forEach(k => { if (v[k]) s[k] = v[k]; });
-      s['最近拜访'] = v['时间'];
-      toast('签到成功'); renderAll(); openStore(s['ID']);
+      if (!s['最近拜访'] || v['时间'] > s['最近拜访']) s['最近拜访'] = v['时间'];
+      toast(day === today() ? '签到成功' : '已补签 ' + day.slice(5)); renderAll(); openStore(s['ID']);
     } catch (e) { toast('没存上：' + e.message, 4000); $('vGo').disabled = false; $('vGo').textContent = '签到并保存'; }
   };
   $('fSave').onclick = async () => {
@@ -282,7 +303,7 @@ $('addBtn').onclick = () => {
     <label for="nName">店名</label><input id="nName">
     <label for="nAddr">地址</label><input id="nAddr" placeholder="正在查地址…">
     <div class="grid2"><div><label for="nBoss">老板/联系人</label><input id="nBoss"></div><div><label for="nTel">电话</label><input id="nTel" inputmode="tel"></div></div>
-    <label for="nSt">状态</label><select id="nSt">${STATUSES.map(([n]) => `<option${n === '待确认' ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    <label for="nSt">状态</label><select id="nSt">${STATUSES.map(([n]) => `<option${n === '未拜访' ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
     <label for="nNote">备注</label><textarea id="nNote"></textarea>
     <p><button class="pri" id="nGo" style="width:100%">保存</button></p>`;
   $('shClose').onclick = closeSheet; $('sheet').classList.add('on');
@@ -298,14 +319,28 @@ $('addBtn').onclick = () => {
 };
 
 // ---------- 今日 ----------
+function routeUrl(list) {
+  // 从当前位置出发，按"最近的下一家"排顺序，谷歌地图一次最多带 9 个途经点
+  let cur = S.me, left = list.filter(s => ll(s)), order = [];
+  while (left.length && order.length < 10) {
+    left.sort((a, b) => (miles(cur, ll(a)) ?? 0) - (miles(cur, ll(b)) ?? 0));
+    const n = left.shift(); order.push(n); cur = ll(n);
+  }
+  if (!order.length) return null;
+  const pt = s => ll(s).join(',');
+  const dest = order[order.length - 1], way = order.slice(0, -1);
+  return { n: order.length, url: 'https://www.google.com/maps/dir/?api=1' + (S.me ? '&origin=' + S.me.join(',') : '') + '&destination=' + pt(dest) + (way.length ? '&waypoints=' + way.map(pt).join('%7C') : '') + '&travelmode=driving' };
+}
 function renderToday() {
   const due = S.stores.filter(isDue).sort((a, b) => (miles(S.me, ll(a)) ?? 999) - (miles(S.me, ll(b)) ?? 999));
-  const near = S.stores.filter(s => (s['状态'] || '待确认') === '待确认' && ll(s)).map(s => [s, miles(S.me, ll(s))]).filter(x => x[1] == null || x[1] < 8).sort((a, b) => (a[1] ?? 999) - (b[1] ?? 999)).slice(0, 10).map(x => x[0]);
-  const upcoming = S.stores.filter(s => s['下次日期'] && s['下次日期'].slice(0, 10) > today() && !['不做', '暂缓'].includes(s['状态'])).sort((a, b) => a['下次日期'].localeCompare(b['下次日期'])).slice(0, 12);
-  const item = s => `<div class="item" data-id="${esc(s['ID'])}"><span class="dot" style="background:${COLOR[s['状态']] || '#8a94a3'}"></span><div class="grow"><b>${esc(s['店名'])}</b><span class="mute">${esc(s['下次行动'] || s['城市'] || '')}</span></div><span class="mute">${esc(String(s['下次日期'] || '').slice(5, 10))} ${esc(distTxt(s))}</span></div>`;
+  const near = S.stores.filter(s => ['未拜访', '跑过没结果'].includes(stOf(s)) && ll(s)).map(s => [s, miles(S.me, ll(s))]).filter(x => x[1] == null || x[1] < 8).sort((a, b) => (stOf(a[0]) === '未拜访' ? 0 : 1) - (stOf(b[0]) === '未拜访' ? 0 : 1) || (a[1] ?? 999) - (b[1] ?? 999)).slice(0, 10).map(x => x[0]);
+  const upcoming = S.stores.filter(s => s['下次日期'] && s['下次日期'].slice(0, 10) > today() && !['不做', '暂缓'].includes(stOf(s))).sort((a, b) => a['下次日期'].localeCompare(b['下次日期'])).slice(0, 12);
+  const item = s => `<div class="item" data-id="${esc(s['ID'])}"><span class="dot" style="background:${COLOR[stOf(s)]}"></span><div class="grow"><b>${esc(s['店名'])}</b><span class="mute">${esc(s['下次行动'] || stOf(s) + (s['城市'] ? ' · ' + s['城市'] : ''))}</span></div><span class="mute">${esc(String(s['下次日期'] || '').slice(5, 10))} ${esc(distTxt(s))}</span></div>`;
+  const r = routeUrl(due);
   $('today').innerHTML = `<h2>今天 ${esc(today())}</h2>
-    <div class="card"><h3 style="margin-top:0">该去的 ${due.length} 家</h3>${due.map(item).join('') || '<p class="mute">今天没有到期的回访</p>'}</div>
-    <div class="card"><h3 style="margin-top:0">附近还没碰过的</h3>${near.map(item).join('') || '<p class="mute">附近没有待开发的店</p>'}</div>
+    <div class="card"><h3 style="margin-top:0">该去的 ${due.length} 家</h3>${due.map(item).join('') || '<p class="mute">今天没有到期的回访</p>'}
+    ${r ? `<a href="${esc(r.url)}" target="_blank" rel="noopener"><button class="blue" style="width:100%;margin-top:8px">按顺路排好，谷歌地图一键导航（${r.n} 家）</button></a>` : ''}</div>
+    <div class="card"><h3 style="margin-top:0">附近还没拿下的</h3><p class="mute" style="margin-top:-4px">先列没去过的，再列跑过没结果的</p>${near.map(item).join('') || '<p class="mute">附近没有</p>'}</div>
     <div class="card"><h3 style="margin-top:0">接下来</h3>${upcoming.map(item).join('') || '<p class="mute">没有排好的回访</p>'}</div>`;
   bindItems('today');
 }
@@ -314,14 +349,27 @@ function bindItems(id) { $(id).querySelectorAll('.item[data-id]').forEach(el => 
 // ---------- 客户 ----------
 function renderList() {
   const vs = visibleStores();
-  $('list').innerHTML = STATUSES.map(([n, , c]) => {
-    const g = vs.filter(s => (s['状态'] || '待确认') === n).sort((a, b) => (miles(S.me, ll(a)) ?? 999) - (miles(S.me, ll(b)) ?? 999));
+  $('list').innerHTML = `<div class="card"><h3 style="margin-top:0">颜色说明</h3>${STATUSES.map(([n, , c]) => `<div class="row" style="margin:4px 0"><span class="dot" style="background:${c}"></span><b style="font-size:14px">${esc(n)}</b><span class="mute">${esc(ST_NOTE[n])}</span></div>`).join('')}
+    <button id="kml" style="width:100%;margin-top:10px">导出全部门店到谷歌地图（KML 文件）</button>
+    <p class="mute" style="margin:6px 0 0">导出后在电脑上打开 Google My Maps，新建地图，点"导入"选这个文件；之后手机谷歌地图的"已保存 → 地图"里就能看到。</p></div>` +
+  STATUSES.map(([n, , c]) => {
+    const g = vs.filter(s => stOf(s) === n).sort((a, b) => (miles(S.me, ll(a)) ?? 999) - (miles(S.me, ll(b)) ?? 999));
     if (!g.length) return '';
     return `<div class="card"><h3 style="margin-top:0"><span class="dot" style="background:${c}"></span> ${esc(n)} · ${g.length}</h3>${g.map(s => `<div class="item" data-id="${esc(s['ID'])}"><div class="grow"><b>${esc(s['店名'])}</b><span class="mute">${esc([s['老板联系人'], s['城市']].filter(Boolean).join(' · '))}</span></div><span class="mute">${esc(distTxt(s))}</span></div>`).join('')}</div>`;
-  }).join('') || '<p class="mute">没有符合条件的店</p>';
+  }).join('');
   bindItems('list');
+  $('kml').onclick = exportKml;
 }
-
+function exportKml() {
+  const x = t => String(t ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const folders = STATUSES.map(([n]) => {
+    const g = S.stores.filter(s => stOf(s) === n && ll(s)); if (!g.length) return '';
+    return `<Folder><name>${x(n)}</name>${g.map(s => { const p = ll(s); return `<Placemark><name>${x(s['店名'])}</name><description>${x([n, s['老板联系人'], s['电话'], s['下次行动'], s['备注']].filter(Boolean).join(' | '))}</description><Point><coordinates>${p[1]},${p[0]},0</coordinates></Point></Placemark>`; }).join('')}</Folder>`;
+  }).join('');
+  const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>跑店门店 ${today()}</name>${folders}</Document></kml>`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' })); a.download = '跑店门店-' + today() + '.kml'; document.body.appendChild(a); a.click(); a.remove();
+  toast('已导出');
+}
 // ---------- 看板 ----------
 function renderDash() {
   const t = today(), d = new Date(), wk = new Date(d); wk.setDate(d.getDate() - ((d.getDay() + 6) % 7));
@@ -356,7 +404,7 @@ function renderDash() {
 function show(v) {
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === v));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  ['locate', 'addBtn'].forEach(id => $(id).style.display = v === 'map' ? 'grid' : 'none');
+  ['locate', 'addBtn', 'layerBtn'].forEach(id => $(id).style.display = v === 'map' ? 'grid' : 'none');
   if (v === 'map') setTimeout(() => map.invalidateSize(), 50);
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => { closeSheet(); show(b.dataset.v); });

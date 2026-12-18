@@ -1,7 +1,7 @@
 // 离线缓存：页面和代码先走网络、没网用缓存；地图库和地图瓦片缓存起来，后台接口不缓存
-const SHELL = 'pd-shell-v11', LIB = 'pd-lib-v1', TILES = 'pd-tiles-v1', MAX_TILES = 1500;
+const SHELL = 'pd-shell-v12', LIB = 'pd-lib-v1', TILES = 'pd-tiles-v1', MAX_TILES = 1500;
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(['./', './index.html', './app.js?v=11', './manifest.json', './icon.png'])).catch(() => {}));
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(['./', './index.html', './app.js?v=12', './manifest.json', './icon.png'])).catch(() => {}));
   self.skipWaiting();
 });
 self.addEventListener('activate', e => {

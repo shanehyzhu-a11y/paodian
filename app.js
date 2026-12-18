@@ -628,9 +628,9 @@ function bankCard() {
   const mon = rows.filter(r => r._d.slice(0, 7) === ms && !/转账/.test(r['类型'] || ''));
   const inn = mon.filter(r => r._amt > 0).reduce((a, r) => a + r._amt, 0), out = mon.filter(r => r._amt < 0).reduce((a, r) => a - r._amt, 0);
   return `<div class="card"><h3 style="margin-top:0">银行流水</h3>
-    <div class="kpis"><div><div class="mute">本月进账</div><div style="font-size:22px;font-weight:700">${usd2(inn)}</div></div><div><div class="mute">本月出账</div><div style="font-size:22px;font-weight:700">${usd2(out)}</div></div></div>
+    <div><div class="mute">本月进账</div><div style="font-size:22px;font-weight:700">${usd2(inn)}</div></div>
     <div style="margin-top:8px">${rows.slice(0, 12).map(r => `<div class="money"><div><div>${esc(r['付款方/摘要'] || r['类型'] || '')}</div><div class="mute">${esc(r._d)} · ${esc(r['账户'] || '')}${r['类型'] ? ' · ' + esc(r['类型']) : ''}</div></div><div><b style="color:${r._amt < 0 ? 'var(--warn)' : 'var(--good)'}">${r._amt < 0 ? '−' : '+'}${usd2(Math.abs(r._amt))}</b></div></div>`).join('')}</div>
-    <p class="mute" style="margin:6px 0 0">表里共 ${rows.length} 笔，由银行助手写进表格「银行流水」分页。本月进出不算自己账户之间的转账。这里只显示，不改。</p></div>`;
+    <p class="mute" style="margin:6px 0 0">表里共 ${rows.length} 笔，由银行助手写进表格「银行流水」分页。这里只显示，不改。</p></div>`;
 }
 function renderPay() {
   const E = earnings();
@@ -652,6 +652,7 @@ function renderPay() {
       <div class="row sb" style="margin-top:10px"><span>税后还没到手</span><b style="font-size:20px">${usd2(Math.max(0, E.net - E.gotSum))}</b></div>
       <p class="mute" style="margin:8px 0 0">按 2026 年税率、全年都拿这个底薪粗算，实际以工资单为准。现金提成公司不扣税，但报税时还是算收入；出差补贴如果是按标准报销的，一般不算收入。</p></div>
     <div class="card"><h3 style="margin-top:0">应得明细</h3>${E.rows.map(r => `<div class="money"><div><div>${esc(r.k)}</div><div class="mute">${esc(r.note)}</div></div><div style="text-align:right"><b>${usd2(r.v)}</b>${r.id ? `<div><button class="mute" data-del="${esc(r.id)}" style="min-height:30px;padding:2px 8px;font-size:12px">删</button></div>` : ''}</div></div>`).join('')}</div>
+    ${bankCard()}
     <div class="card"><h3 style="margin-top:0">记一笔</h3>${(() => { const m = E.got.filter(r => r['ID'] && !r._dup); return m.length ? `<div style="margin-bottom:8px">${m.sort((x, y) => String(y['日期']).localeCompare(String(x['日期']))).map(r => `<div class="money"><div><div>${esc(r['类型'])} <span class="mute">${esc(r['日期'])}</span></div><div class="mute">${esc(r['备注'] || '现金')}</div></div><div><b>${usd2(r['金额'])}</b><div><button class="mute" data-del="${esc(r['ID'])}" style="min-height:30px;padding:2px 8px;font-size:12px">删</button></div></div></div>`).join('')}</div>` : ''; })()}
       <div class="grid2"><div><label for="iDate">日期</label><input id="iDate" type="date" value="${esc(today())}"></div><div><label for="iAmt">金额（美元）</label><input id="iAmt" inputmode="decimal"></div>
       <div><label for="iType">类型</label><select id="iType">${types.map(x => `<option>${x}</option>`).join('')}</select></div>

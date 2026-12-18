@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--bg:#f4f6f9;--card:#fff;--ink:#0f1b2d;--mute:#5d6b7e;--line:#e2e7ee;--accent:#ff6a13;--blue:#1a73e8;
---s-consign:#1f9d55;--s-paid:#0b6bcb;--s-follow:#f08c00;--s-unk:#8a94a3;--s-new:#c3cad5;--s-pool:#7048e8;--s-mate:#c2255c;--s-hold:#c92a2a;--s-no:#343a40}
+--s-consign:#1f9d55;--s-paid:#0b6bcb;--s-follow:#f08c00;--s-unk:#8a94a3;--s-new:#c3cad5;--s-pool:#cfc8e6;--s-mate:#c2255c;--s-dist:#f59f00;--s-hold:#c92a2a;--s-no:#343a40}
 @media (prefers-color-scheme:dark){:root{--bg:#0c1420;--card:#15202f;--ink:#e8eef6;--mute:#9aa8ba;--line:#26344a}}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;-webkit-tap-highlight-color:transparent}
@@ -44,6 +44,8 @@ nav svg{width:22px;height:22px}
 #cross{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;z-index:540;display:none;pointer-events:none}
 .pin{width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .pin.due{outline:3px solid var(--accent);outline-offset:1px}
+.pin.sm{width:16px;height:16px;border-width:1.5px;opacity:.8;box-shadow:none}
+.pin.dist{width:32px;height:32px;border-radius:6px;transform:rotate(45deg);border:3px solid #0f1b2d;box-shadow:0 2px 8px rgba(0,0,0,.45)}
 .me{width:18px;height:18px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
 #sheet{position:fixed;left:0;right:0;bottom:0;max-height:82%;overflow:auto;background:var(--card);border-radius:18px 18px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.25);z-index:900;transform:translateY(105%);transition:transform .22s;padding:10px 16px calc(env(safe-area-inset-bottom) + 18px)}
 #sheet.on{transform:none}
@@ -119,22 +121,23 @@ pre{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:10px;fo
 const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbwH4bJr9IMlgYtvdiYIHwr_sN_ZjiJzcuclotTNufzlUJ1G5fvvwDHKqmUxwZ5AY65N/exec';
 const MONTH_GOAL = 5;
 const STATUSES = [
+  ['批发商', 'var(--s-dist)', '#f59f00'],
   ['已付费', 'var(--s-paid)', '#0b6bcb'],
   ['已寄卖', 'var(--s-consign)', '#1f9d55'],
   ['跟进中', 'var(--s-follow)', '#f08c00'],
   ['跑过没结果', 'var(--s-unk)', '#8a94a3'],
   ['未拜访', 'var(--s-new)', '#c3cad5'],
-  ['公司老客户', 'var(--s-pool)', '#7048e8'],
+  ['Evans的店', 'var(--s-pool)', '#cfc8e6'],
   ['同事的店', 'var(--s-mate)', '#c2255c'],
   ['暂缓', 'var(--s-hold)', '#c92a2a'],
   ['不做', 'var(--s-no)', '#343a40']
 ];
 const COLOR = Object.fromEntries(STATUSES.map(s => [s[0], s[2]]));
 const RESULTS = ['寄售成功', '收到补货单', '做了动销', '见到老板，再跟进', '老板不在', '拒绝'];
-const ST_NOTE = {'已付费':'店家已经付钱进货','已寄卖':'签了寄售单，货在店里','跟进中':'谈过，有戏，约了下次','跑过没结果':'去过，没谈成也没约','未拜访':'还没去过','暂缓':'有原因先放着（比如只从别的批发商进货）','不做':'明确拒绝或不值得做','公司老客户':'简道云里有记录，原业务员 Evans 已离职，现在没人跟','同事的店':'简道云里同事在做的店，别去撞单'};
+const ST_NOTE = {'已付费':'店家已经付钱进货','已寄卖':'签了寄售单，货在店里','跟进中':'谈过，有戏，约了下次','跑过没结果':'去过，没谈成也没约','未拜访':'还没去过','暂缓':'有原因先放着（比如只从别的批发商进货）','不做':'明确拒绝或不值得做','Evans的店':'离职销售 Evans 跑过的店','同事的店':'简道云里同事在做的店，别去撞单','批发商':'批发商 / 分销商'};
 const normName = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(smoke|vape|shop|and|the|llc|store|vapor|cigars?|more)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
-const mateHit = (name, selfId) => { const n = normName(name); if (!n) return null; return S.stores.find(x => x['ID'] !== selfId && ['同事的店', '公司老客户'].includes(stOf(x)) && (normName(x['店名']) === n || (n.length > 3 && normName(x['店名']).includes(n)) || (normName(x['店名']).length > 3 && n.includes(normName(x['店名']))))) || null; };
-const stOf = s => s['状态'] === '待确认' ? '跑过没结果' : (s['状态'] || '未拜访');
+const mateHit = (name, selfId) => { const n = normName(name); if (!n) return null; return S.stores.find(x => x['ID'] !== selfId && ['同事的店', 'Evans的店'].includes(stOf(x)) && (normName(x['店名']) === n || (n.length > 3 && normName(x['店名']).includes(n)) || (normName(x['店名']).length > 3 && n.includes(normName(x['店名']))))) || null; };
+const stOf = s => s['状态'] === '待确认' ? '跑过没结果' : s['状态'] === '公司老客户' ? 'Evans的店' : (s['状态'] || '未拜访');
 const FLAVORS = 'SM/WI/BRI/VB/CM/SAI/DFL/JPI 各1盒，$48.50/盒';
 
 const S = { api: '', key: '', stores: [], visits: [], me: null, hidden: new Set(), q: '', cur: null, adding: false };
@@ -149,7 +152,7 @@ const ll = s => { const a = parseFloat(s['纬度']), b = parseFloat(s['经度'])
 const miles = (a, b) => { if (!a || !b) return null; const R = 3958.8, r = x => x * Math.PI / 180; const dl = r(b[0] - a[0]), dg = r(b[1] - a[1]); const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dg / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 const distTxt = s => { const d = miles(S.me, ll(s)); return d == null ? '' : d < 0.1 ? '就在附近' : d.toFixed(1) + ' 英里'; };
 const isDue = s => s['下次日期'] && s['下次日期'].slice(0, 10) <= today() && !['不做', '暂缓'].includes(stOf(s));
-const stTag = st => `<span class="st" style="background:${COLOR[st] || '#8a94a3'}${st === '未拜访' ? ';color:#0f1b2d' : ''}">${esc(st)}</span>`;
+const stTag = st => `<span class="st" style="background:${COLOR[st] || '#8a94a3'}${['未拜访', 'Evans的店', '批发商'].includes(st) ? ';color:#0f1b2d' : ''}">${esc(st)}</span>`;
 
 // ---------- 接口 ----------
 async function apiGet() {
@@ -188,8 +191,9 @@ function drawMarkers() {
   layer.clearLayers();
   visibleStores().forEach(s => {
     const p = ll(s); if (!p) return;
-    const icon = L.divIcon({ className: '', html: `<div class="pin${isDue(s) ? ' due' : ''}" style="background:${COLOR[stOf(s)]}"></div>`, iconSize: [26, 26], iconAnchor: [13, 26] });
-    L.marker(p, { icon, title: s['店名'] }).on('click', () => openStore(s['ID'])).addTo(layer);
+    const st = stOf(s), sz = st === '批发商' ? 32 : st === 'Evans的店' ? 16 : 26, cls = st === '批发商' ? ' dist' : st === 'Evans的店' ? ' sm' : '';
+    const icon = L.divIcon({ className: '', html: `<div class="pin${cls}${isDue(s) ? ' due' : ''}" style="background:${COLOR[st]}"></div>`, iconSize: [sz, sz], iconAnchor: [sz / 2, st === '批发商' ? sz / 2 : sz] });
+    L.marker(p, { icon, title: s['店名'], zIndexOffset: st === '批发商' ? 500 : st === 'Evans的店' ? -500 : 0 }).on('click', () => openStore(s['ID'])).addTo(layer);
   });
 }
 if ('geolocation' in navigator) {
@@ -242,8 +246,8 @@ function openStore(id) {
       ${tel ? `<a href="tel:${esc(tel.replace(/[^\d+]/g, ''))}"><button>打电话</button></a>` : ''}
     </div>
     ${tel ? `<p class="mute" style="margin:6px 0 0">${esc(s['老板联系人'] || '')} ${esc(s['电话'])}</p>` : ''}
-    ${(() => { const m = mateHit(s['店名'], s['ID']); return m ? `<p style="margin:8px 0 0;padding:8px 10px;border-radius:10px;background:#fde8ef;color:#a61e4d">注意：简道云里有一家名字很像的「${esc(m['店名'])}」，${esc(stOf(m) === '同事的店' ? m['备注'] : '公司老客户')}。进门前先确认是不是同一家。</p>` : ''; })()}
-    ${st === '同事的店' || st === '公司老客户' ? `<p class="mute" style="margin:8px 0 0">${esc(s['备注'] || '')}</p>` : ''}
+    ${(() => { const m = mateHit(s['店名'], s['ID']); return m ? `<p style="margin:8px 0 0;padding:8px 10px;border-radius:10px;background:#fde8ef;color:#a61e4d">注意：简道云里有一家名字很像的「${esc(m['店名'])}」，${esc(stOf(m) === '同事的店' ? m['备注'] : 'Evans 跑过')}。进门前先确认是不是同一家。</p>` : ''; })()}
+    ${['同事的店', 'Evans的店', '批发商'].includes(st) ? `<p class="mute" style="margin:8px 0 0">${esc(s['备注'] || '')}</p>` : ''}
     <h3>签到</h3>
     <div class="seg" id="res">${RESULTS.map(r => `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
     <div class="grid2"><div><label for="vDate">哪天去的</label><input id="vDate" type="date" value="${esc(today())}" max="${esc(today())}"></div><div></div></div>
@@ -387,7 +391,7 @@ function renderDash() {
   const t = today(), d = new Date(), wk = new Date(d); wk.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   const wkStr = wk.getFullYear() + '-' + String(wk.getMonth() + 1).padStart(2, '0') + '-' + String(wk.getDate()).padStart(2, '0');
   const mStr = t.slice(0, 7);
-  const mine = S.stores.filter(s => !['同事的店', '公司老客户'].includes(stOf(s)));
+  const mine = S.stores.filter(s => !['同事的店', 'Evans的店', '批发商'].includes(stOf(s)));
   const opened = mine.filter(s => s['开店日期']);
   const wkOpen = opened.filter(s => s['开店日期'].slice(0, 10) >= wkStr).length;
   const mOpen = opened.filter(s => s['开店日期'].slice(0, 7) === mStr).length;

@@ -139,6 +139,7 @@ const normName = s => String(s || '').toLowerCase().replace(/&/g, ' and ').repla
 const mateHit = (name, selfId) => { const n = normName(name); if (!n) return null; return S.stores.find(x => x['ID'] !== selfId && ['同事的店', 'Evans的店'].includes(stOf(x)) && (normName(x['店名']) === n || (n.length > 3 && normName(x['店名']).includes(n)) || (normName(x['店名']).length > 3 && n.includes(normName(x['店名']))))) || null; };
 const stOf = s => s['状态'] === '待确认' ? '跑过没结果' : s['状态'] === '公司老客户' ? 'Evans的店' : (s['状态'] || '未拜访');
 const FLAVORS = 'SM/WI/BRI/VB/CM/SAI/DFL/JPI 各1盒，$48.50/盒';
+const ME = 'Harrison';
 
 const S = { api: '', key: '', stores: [], visits: [], me: null, hidden: new Set(), q: '', cur: null, adding: false };
 try { S.api = localStorage.getItem('pd_api') || DEFAULT_API; S.key = localStorage.getItem('pd_key') || ''; S.hidden = new Set(JSON.parse(localStorage.getItem('pd_hidden') || '[]')); } catch (e) {}
@@ -167,8 +168,8 @@ async function apiPost(body) {
 async function load(quiet) {
   try {
     const j = await apiGet();
-    S.stores = j.stores; S.visits = j.visits;
-    try { localStorage.setItem('pd_cache', JSON.stringify({ stores: S.stores, visits: S.visits })); } catch (e) {}
+    S.stores = j.stores; S.visits = j.visits; S.sales = j.sales || []; S.promos = j.promos || [];
+    try { localStorage.setItem('pd_cache', JSON.stringify({ stores: S.stores, visits: S.visits, sales: S.sales, promos: S.promos })); } catch (e) {}
     renderAll(); if (!quiet) toast('已同步 ' + S.stores.length + ' 家店');
   } catch (e) {
     if (!quiet) toast('同步失败：' + e.message, 4000);
@@ -386,6 +387,53 @@ function exportKml() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' })); a.download = '跑店门店-' + today() + '.kml'; document.body.appendChild(a); a.click(); a.remove();
   toast('已导出');
 }
+
+// ---------- 团队对比 ----------
+function teamStats() {
+  const isWh = (name, qty) => /wholesale|distro|批发/i.test(name) || qty >= 100 || S.stores.some(s => stOf(s) === '批发商' && normName(s['店名']) && normName(s['店名']) === normName(name));
+  const P = {};
+  const get = n => P[n] = P[n] || { name: n, total: 0, wh: 0, retail: 0, moves: 0, stores: {}, first: '', last: '', ph: 0, pq: 0, pn: 0 };
+  (S.sales || []).forEach(r => {
+    const n = String(r['业务员'] || '').trim(); if (!n) return; const q = +r['数量'] || 0, c = String(r['客户名称'] || ''), d = String(r['日期'] || '').slice(0, 10);
+    const p = get(n);
+    if (/周转仓/.test(c)) { p.moves += q; return; }
+    p.total += q; if (!p.first || d < p.first) p.first = d; if (d > p.last) p.last = d;
+    if (isWh(c, q)) p.wh += q; else { p.retail += q; const k = normName(c) || c; (p.stores[k] = p.stores[k] || []).push(d); }
+  });
+  (S.promos || []).forEach(r => { const n = String(r['人员'] || '').trim(); if (!n) return; const p = get(n); p.ph += +r['时长'] || 0; p.pq += +r['数量'] || 0; p.pn++; });
+  return Object.values(P).map(p => {
+    const st = Object.values(p.stores), nStores = st.length, re = st.filter(x => x.length > 1).length;
+    const days = p.first ? Math.max(7, (new Date(today()) - new Date(p.first)) / 864e5 + 1) : 0;
+    const perWeek = days ? nStores / days * 7 : 0, whPct = p.total ? p.wh / p.total : 0, reRate = nStores ? re / nStores : 0, eff = p.ph ? p.pq / p.ph : 0;
+    const tags = [];
+    if (whPct >= .3) tags.push('靠批发商拉量');
+    if (perWeek >= 4) tags.push('开店快');
+    if (nStores >= 3 && reRate >= .3) tags.push('回头补货多');
+    if (nStores >= 8 && reRate < .3) tags.push('开得多、补货少');
+    if (eff >= 2 && p.ph >= 10) tags.push('动销能打');
+    if (p.ph >= 10 && eff < 1.2) tags.push('动销效率偏低');
+    if (nStores >= 8 && p.ph < 6) tags.push('自己很少做动销');
+    if (p.moves && !nStores) tags.push('主要管调货');
+    return Object.assign(p, { nStores, re, perWeek, whPct, reRate, eff, tags });
+  }).filter(p => p.total || p.ph).sort((a, b) => b.total - a.total || b.ph - a.ph);
+}
+function renderTeam() {
+  const T = teamStats(); if (!T.length) return '<div class="card"><h3 style="margin-top:0">团队对比</h3><p class="mute">还没有同步到出货和动销数据，等每天的自动同步跑一次就有了。</p></div>';
+  const sel = p => p.total > 0, pro = p => p.ph > 0;
+  const dates = (S.sales || []).map(r => String(r['日期']).slice(0, 10)).filter(Boolean).sort();
+  const metric = (label, f, fmt, only) => { const L = T.filter(only || (() => true)); const mx = Math.max(...L.map(f), 0.0001); return `<div style="margin:12px 0 4px"><b style="font-size:14px">${label}</b></div>` + L.map(p => `<div class="row" style="gap:8px;margin:3px 0;flex-wrap:nowrap"><span style="width:76px;flex:none;font-size:13px${p.name === ME ? ';font-weight:700;color:var(--accent)' : ''}">${esc(p.name)}</span><div class="bar" style="flex:1;margin:0"><i style="width:${f(p) / mx * 100}%${p.name === ME ? '' : ';background:#8a94a3'}"></i></div><span style="width:64px;flex:none;text-align:right;font-size:13px">${fmt(f(p))}</span></div>`).join(''); };
+  return `<div class="card"><h3 style="margin-top:0">团队对比</h3><p class="mute" style="margin-top:-4px">简道云首页报表，${esc(dates[0] || '')} 到 ${esc(dates[dates.length - 1] || '')}。只算出货，看不出寄售还是付费；调去周转仓的货不算业绩。</p>
+    ${metric('出货总量（个）', p => p.total, v => v.toLocaleString(), sel)}
+    ${metric('其中卖给批发商 / 大单', p => p.wh, v => v.toLocaleString(), sel)}
+    ${metric('零售门店数', p => p.nStores, v => v, sel)}
+    ${metric('每周新开零售店', p => p.perWeek, v => v.toFixed(1), sel)}
+    ${metric('有补货的店占比', p => p.reRate, v => Math.round(v * 100) + '%', sel)}
+    ${metric('动销总时长（小时）', p => p.ph, v => v, pro)}
+    ${metric('动销效率（个/小时，满8小时才算）', p => p.ph >= 8 ? p.eff : 0, v => v ? v.toFixed(1) : '样本少', pro)}
+  </div>` + T.map(p => `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(p.name)}${p.name === ME ? '（我）' : ''}</h3><span class="mute">${esc(p.first ? p.first.slice(5) + ' 起' : '')}</span></div>
+    <div class="row" style="margin:8px 0">${p.tags.map(t => `<span class="st" style="background:#0f1b2d">${esc(t)}</span>`).join('') || '<span class="mute">数据还少，看不出打法</span>'}</div>
+    <div class="mute">出货 ${p.total} 个（批发 ${p.wh}，零售 ${p.retail}）· 零售店 ${p.nStores} 家，${p.re} 家补过货${p.moves ? ' · 调周转仓 ' + p.moves + ' 个' : ''} · 动销 ${p.pn} 次 ${p.ph} 小时卖 ${p.pq} 个</div></div>`).join('');
+}
 // ---------- 看板 ----------
 function renderDash() {
   const t = today(), d = new Date(), wk = new Date(d); wk.setDate(d.getDate() - ((d.getDay() + 6) % 7));
@@ -413,7 +461,7 @@ function renderDash() {
     <div class="card"><h3 style="margin-top:0">转化</h3>
       ${[['我库里的店', mine.length], ['拜访过', touched], ['铺了货', opened.length], ['付费补货', mine.filter(s => s['状态'] === '已付费').length]].map(([k, v]) => `<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><span>${k}</span><b>${v}</b></div><div class="bar"><i style="width:${mine.length ? v / mine.length * 100 : 0}%"></i></div></div>`).join('')}
     </div>
-    <div class="card"><h3 style="margin-top:0">今日汇报</h3><pre id="rep">${esc(report)}</pre><button class="pri" id="cp" style="width:100%">复制，贴到群里</button></div>`;
+    <div class="card"><h3 style="margin-top:0">今日汇报</h3><pre id="rep">${esc(report)}</pre><button class="pri" id="cp" style="width:100%">复制，贴到群里</button></div>` + renderTeam();
   $('cp').onclick = () => navigator.clipboard.writeText(report).then(() => toast('已复制')).catch(() => toast('复制不了，长按上面文字手动复制'));
 }
 
@@ -437,7 +485,7 @@ $('lgGo').onclick = async () => {
 };
 
 // ---------- 启动 ----------
-try { const c = JSON.parse(localStorage.getItem('pd_cache') || 'null'); if (c) { S.stores = c.stores; S.visits = c.visits; } } catch (e) {}
+try { const c = JSON.parse(localStorage.getItem('pd_cache') || 'null'); if (c) { S.stores = c.stores; S.visits = c.visits; S.sales = c.sales || []; S.promos = c.promos || []; } } catch (e) {}
 renderAll();
 if (!S.api || !S.key) showLogin(); else load(true);
 setInterval(() => { if (!document.hidden && S.api && S.key) load(true); }, 120000);

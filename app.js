@@ -229,7 +229,7 @@ function navLinks(s) {
 function invTable(s) {
   const r = recon(s);
   const rows = (r ? r.flv.map(x => x.f) : FL).concat(r ? FL.filter(f => !r.flv.some(x => x.f === f)) : []);
-  return `<table class="inv"><thead><tr><th>口味</th><th>上次在架</th><th>现在剩</th><th>补货</th></tr></thead><tbody>${rows.map(f => { const x = r && r.flv.find(y => y.f === f); return `<tr><td><b>${esc(f)}</b></td><td class="mute">${x ? x.c : 0}</td><td><input data-left="${esc(f)}" inputmode="numeric" placeholder="—" aria-label="${esc(f)} 现在剩几支"></td><td><input data-add="${esc(f)}" inputmode="numeric" placeholder="0" aria-label="${esc(f)} 补几支"></td></tr>`; }).join('')}</tbody></table>
+  return `<table class="inv"><colgroup><col style="width:17%"><col style="width:15%"><col style="width:34%"><col style="width:34%"></colgroup><thead><tr><th>口味</th><th>上次</th><th>现在剩</th><th>补货</th></tr></thead><tbody>${rows.map(f => { const x = r && r.flv.find(y => y.f === f); return `<tr><td><b>${esc(f)}</b></td><td class="mute" style="text-align:center">${x ? x.c : 0}</td><td><input data-left="${esc(f)}" inputmode="numeric" placeholder="—" aria-label="${esc(f)} 现在剩几支"></td><td><input data-add="${esc(f)}" inputmode="numeric" placeholder="0" aria-label="${esc(f)} 补几支"></td></tr>`; }).join('')}</tbody></table>
   <p class="mute" style="margin:6px 0 0">单位是支。"现在剩"不填就当没盘点那个口味。补货填这次新放上去的。</p>
   <div class="grid2"><div><label for="vPaid">这次收了多少钱（美元）</label><input id="vPaid" inputmode="decimal" placeholder="0"></div><div></div></div>`;
 }
@@ -263,7 +263,7 @@ function openStore(id) {
     <h3>签到</h3>
     <div class="seg" id="res">${RESULTS.map(x => `<button data-r="${esc(x)}">${esc(x)}</button>`).join('')}</div>
     <div class="grid2"><div><label for="vDate">哪天去的</label><input id="vDate" type="date" value="${esc(today())}" max="${esc(today())}"></div>
-    <div><label for="vPhoto">拍照（货架/寄售单）</label><input id="vPhoto" type="file" accept="image/*" capture="environment"></div></div>
+    <div><label>拍照（货架/寄售单）</label><label for="vPhoto" class="filebtn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span id="vPhotoTxt">拍一张</span></label><input id="vPhoto" class="sr" type="file" accept="image/*" capture="environment"></div></div>
     <img id="vPrev" class="thumb" alt="" style="display:none">
     <details id="invBox"${live ? ' open' : ''}><summary>盘点 / 补货 / 收款</summary>${invTable(s)}</details>
     <label for="vNote">这次聊了什么</label><textarea id="vNote" placeholder="老板说…"></textarea>
@@ -303,7 +303,7 @@ function openStore(id) {
   $('comp').querySelectorAll('button').forEach(b => b.onclick = () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); });
   $('vPhoto').onchange = async () => {
     const f = $('vPhoto').files[0]; if (!f) return;
-    try { photo = await compress(f); $('vPrev').src = photo; $('vPrev').style.display = 'block'; } catch (e) { toast(e.message); }
+    try { photo = await compress(f); $('vPrev').src = photo; $('vPrev').style.display = 'block'; $('vPhotoTxt').textContent = '已拍，点这里重拍'; } catch (e) { toast(e.message); }
   };
   $('fSt').onchange = () => $('stNote').textContent = ST_NOTE[$('fSt').value] || '';
   $('shClose').onclick = closeSheet;
@@ -414,8 +414,8 @@ function renderToday() {
     ${al.length ? `<div class="card warn"><h3 style="margin-top:0">该补货 / 该盘点 ${al.length} 家</h3>${al.map(x => item(x.s, x.why.join(' · '))).join('')}</div>` : ''}
     <div class="card"><h3 style="margin-top:0">该去的 ${due.length} 家</h3>${due.map(s => item(s)).join('') || '<p class="mute">今天没有到期的回访</p>'}
     ${r ? `<a href="${esc(r.url)}" target="_blank" rel="noopener"><button class="blue" style="width:100%;margin-top:8px">按顺路排好，谷歌地图一键导航（${r.n} 家）</button></a>` : ''}</div>
-    <div class="card"><h3 style="margin-top:0">附近还没拿下的</h3><p class="mute" style="margin-top:-4px">先列没去过的，再列跑过没结果的</p>${near.map(s => item(s)).join('') || '<p class="mute">附近没有</p>'}</div>
-    <div class="card"><h3 style="margin-top:0">接下来</h3>${upcoming.map(s => item(s)).join('') || '<p class="mute">没有排好的回访</p>'}</div>`;
+    <div class="card"><h3 style="margin-top:0">接下来</h3>${upcoming.map(s => item(s)).join('') || '<p class="mute">没有排好的回访</p>'}</div>
+    <div class="card"><h3 style="margin-top:0">附近还没拿下的</h3><p class="mute" style="margin-top:-4px">先列没去过的，再列跑过没结果的</p>${near.map(s => item(s)).join('') || '<p class="mute">附近没有</p>'}</div>`;
   bindItems('today');
 }
 function bindItems(id) { $(id).querySelectorAll('.item[data-id]').forEach(el => el.onclick = () => focusStore(el.dataset.id)); }
@@ -588,13 +588,25 @@ function earnings() {
     { k: '销售提成 ' + Math.round(cfg('销售提成率') * 100) + '%（预估）', v: retail * price * cfg('销售提成率'), note: `零售出货 ${retail} 支 × ${usd2(price)}；按回款结算的话要等店家付钱` },
     { k: '批发提成 ' + Math.round(cfg('批发提成率') * 100) + '%', v: wh * price * cfg('批发提成率'), note: `批发出货 ${wh} 支` },
     { k: '在店动销提成', v: promoPcs * cfg('动销每支'), note: `动销卖出 ${promoPcs} 支 × ${usd(cfg('动销每支'))}` },
-    ...bonus.map(b => ({ k: `${+b.ms.slice(5)}月拓店奖励`, v: b.amt, note: !b.rule ? '这个月的规则还没填，在下面设置里填' : `本月开 ${b.n} 家（批发商动销 ${b.wh}），做过动销 ${b.promoted} 家` + (b.next ? `，再开 ${b.next} 家开始有钱` : '') + (b.ok ? '' : `，动销覆盖不到 ${Math.round(b.need * 100)}%，按规定先算 0（满足后是 ${usd(b.raw)}）`) })),
+    ...bonus.map(b => ({ k: `${+b.ms.slice(5)}月拓店奖励`, v: b.amt, note: !b.rule ? '这个月的规则还没填，在下面设置里填' : `本月开 ${b.n} 家（批发商动销 ${b.wh}），做过动销 ${b.promoted} 家` + (b.next ? `，再开 ${b.next} 家开始有钱` : '') + (b.ok ? '' : `，动销覆盖不到 ${Math.round(b.need * 100)}%` + (b.raw ? `，满足前先算 0（满足后是 ${usd(b.raw)}）` : '')) })),
     { k: '餐补', v: tDays * cfg('餐补每天'), note: `${tDays} 天 × ${usd(cfg('餐补每天'))}` },
     { k: '车补', v: tDays * cfg('车补每天'), note: `${tDays} 天 × ${usd(cfg('车补每天'))}` },
     ...extra.map(r => ({ k: r['类型'] || '其他', v: +r['金额'] || 0, note: [r['日期'], r['备注']].filter(Boolean).join(' '), id: r['ID'] }))
   ];
   const total = rows.reduce((a, r) => a + r.v, 0), gotSum = got.reduce((a, r) => a + (+r['金额'] || 0), 0);
-  return { rows, total, got, gotSum, tDays };
+  const tax = taxEst(base * 12), w2Net = baseAmt * (1 - tax.rate), cash = total - baseAmt;
+  return { rows, total, got, gotSum, tDays, baseAmt, tax, w2Net, cash, net: w2Net + cash };
+}
+// 加州居民、单身、W-4/DE 4 都按默认填，按全年都拿这个底薪粗算；2026 年数字：
+// 联邦：标准扣除 $16,100，10% 到 $12,400，12% 到 $50,400，22% 到 $105,700，24% 到 $201,775
+// FICA 7.65%；加州 SDI 1.3%；加州：标准扣除 $5,900，个人免税额抵免 $158
+const FED = [[12400, .10], [50400, .12], [105700, .22], [201775, .24], [256225, .32], [640600, .35], [Infinity, .37]];
+const CA = [[11456, .01], [27157, .02], [42861, .04], [59498, .06], [75197, .08], [384109, .093], [460927, .103], [768213, .113], [Infinity, .123]];
+const brk = (x, T) => { let t = 0, lo = 0; for (const [hi, r] of T) { if (x <= lo) break; t += (Math.min(x, hi) - lo) * r; lo = hi; } return t; };
+function taxEst(annual) {
+  const fed = brk(Math.max(0, annual - 16100), FED), fica = annual * 0.0765, ca = Math.max(0, brk(Math.max(0, annual - 5900), CA) - 158), sdi = annual * 0.013;
+  const sumT = fed + fica + ca + sdi;
+  return { fed, fica, ca, sdi, sum: sumT, rate: annual ? sumT / annual : 0 };
 }
 function renderPay() {
   const E = earnings();
@@ -606,6 +618,15 @@ function renderPay() {
       <div class="row sb" style="margin-top:10px"><span>已经到手</span><b>${usd2(E.gotSum)}</b></div>
       <div class="bar"><i style="width:${Math.min(100, E.total ? E.gotSum / E.total * 100 : 0)}%;background:var(--good)"></i></div>
       <p class="mute" style="margin:8px 0 0">粗算还没到手 ${usd2(Math.max(0, E.total - E.gotSum))}。工资到账是扣过税的，扣掉的税不会再发给你，所以真正还欠你的比这个数小。</p></div>
+    <div class="card"><h3 style="margin-top:0">预估税后（加州、单身）</h3>
+      <div class="big">${usd2(E.net)}</div>
+      <div class="money"><div><div>底薪 W-2 税后</div><div class="mute">税前 ${usd2(E.baseAmt)}，扣税约 ${(E.tax.rate * 100).toFixed(1)}%</div></div><div><b>${usd2(E.w2Net)}</b></div></div>
+      <div class="money"><div><div>提成、补助、奖励（现金）</div><div class="mute">公司不代扣税</div></div><div><b>${usd2(E.cash)}</b></div></div>
+      <details style="margin-top:6px"><summary class="mute" style="font-weight:400">底薪每月 ${usd(cfg('底薪每月'))} 的扣税明细</summary>
+        ${[['联邦所得税', E.tax.fed], ['社安 + 医保 7.65%', E.tax.fica], ['加州所得税', E.tax.ca], ['加州 SDI 1.3%', E.tax.sdi]].map(([k, v]) => `<div class="money"><div>${k}</div><div><b>${usd2(v / 12)}/月</b></div></div>`).join('')}
+        <div class="money"><div>每月到手约</div><div><b>${usd2(cfg('底薪每月') - E.tax.sum / 12)}</b></div></div>
+      </details>
+      <p class="mute" style="margin:8px 0 0">按 2026 年税率、全年都拿这个底薪粗算，实际以工资单为准。现金提成公司不扣税，但报税时还是算收入；出差补贴如果是按标准报销的，一般不算收入。</p></div>
     <div class="card"><h3 style="margin-top:0">应得明细</h3>${E.rows.map(r => `<div class="money"><div><div>${esc(r.k)}</div><div class="mute">${esc(r.note)}</div></div><div style="text-align:right"><b>${usd2(r.v)}</b>${r.id ? `<div><button class="mute" data-del="${esc(r.id)}" style="min-height:30px;padding:2px 8px;font-size:12px">删</button></div>` : ''}</div></div>`).join('')}</div>
     <div class="card"><h3 style="margin-top:0">已到手</h3>${E.got.length ? E.got.slice().sort((a, b) => String(b['日期']).localeCompare(String(a['日期']))).map(r => `<div class="money"><div><div>${esc(r['类型'])} <span class="mute">${esc(r['日期'])}</span></div><div class="mute">${esc(r['备注'])}</div></div><div style="text-align:right"><b>${usd2(r['金额'])}</b><div><button class="mute" data-del="${esc(r['ID'])}" style="min-height:30px;padding:2px 8px;font-size:12px">删</button></div></div></div>`).join('') : '<p class="mute">还没记</p>'}</div>
     <div class="card"><h3 style="margin-top:0">记一笔</h3>

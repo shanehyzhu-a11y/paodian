@@ -625,12 +625,12 @@ function bankCard() {
   if (!S.bank.length) return '';
   const ms = today().slice(0, 7);
   const rows = S.bank.map(r => Object.assign({}, r, { _amt: money(r['金额']), _d: String(r['日期'] || '').slice(0, 10) })).sort((a, b) => b._d.localeCompare(a._d));
-  const mon = rows.filter(r => r._d.slice(0, 7) === ms);
+  const mon = rows.filter(r => r._d.slice(0, 7) === ms && !/转账/.test(r['类型'] || ''));
   const inn = mon.filter(r => r._amt > 0).reduce((a, r) => a + r._amt, 0), out = mon.filter(r => r._amt < 0).reduce((a, r) => a - r._amt, 0);
   return `<div class="card"><h3 style="margin-top:0">银行流水</h3>
     <div class="kpis"><div><div class="mute">本月进账</div><div style="font-size:22px;font-weight:700">${usd2(inn)}</div></div><div><div class="mute">本月出账</div><div style="font-size:22px;font-weight:700">${usd2(out)}</div></div></div>
     <div style="margin-top:8px">${rows.slice(0, 12).map(r => `<div class="money"><div><div>${esc(r['付款方/摘要'] || r['类型'] || '')}</div><div class="mute">${esc(r._d)} · ${esc(r['账户'] || '')}${r['类型'] ? ' · ' + esc(r['类型']) : ''}</div></div><div><b style="color:${r._amt < 0 ? 'var(--warn)' : 'var(--good)'}">${r._amt < 0 ? '−' : '+'}${usd2(Math.abs(r._amt))}</b></div></div>`).join('')}</div>
-    <p class="mute" style="margin:6px 0 0">表里共 ${rows.length} 笔，由银行助手写进表格「银行流水」分页。这里只显示，不改。</p></div>`;
+    <p class="mute" style="margin:6px 0 0">表里共 ${rows.length} 笔，由银行助手写进表格「银行流水」分页。本月进出不算自己账户之间的转账。这里只显示，不改。</p></div>`;
 }
 function renderPay() {
   const E = earnings();
